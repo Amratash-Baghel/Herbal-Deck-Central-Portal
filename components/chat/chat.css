@@ -67,7 +67,7 @@ main.cp-public,main.chat-page-frame { padding:20px 24px 18px!important; }
 .cp-message-content { max-width:min(78%,530px); }
 .cp-bubble { border:1px solid color-mix(in srgb,var(--sender,var(--primary)) 11%,var(--card)); border-radius:17px; padding:11px 15px; background:color-mix(in srgb,var(--sender,var(--primary)) 5%,var(--card)); box-shadow:0 1px 1px color-mix(in srgb,var(--foreground) 3%,transparent); }
 .cp-message.mine .cp-bubble { background:color-mix(in srgb,var(--primary) 78%,var(--foreground)); color:var(--card); border:1px solid transparent; }
-.graphite .cp-message.mine .cp-bubble { background:var(--primary); color:var(--primary-foreground); }
+.dark .cp-message.mine .cp-bubble { background:var(--primary); color:var(--primary-foreground); }
 .cp-body { font-size:14px; line-height:1.55; }
 .cp-message-meta { font-size:10px; gap:5px; padding:6px 3px 2px; }
 .cp-quote { background:color-mix(in srgb,var(--card) 13%,transparent); padding:8px 11px; border-radius:6px; gap:2px; }
@@ -100,7 +100,7 @@ main.cp-public,main.chat-page-frame { padding:20px 24px 18px!important; }
 .cp-person { gap:12px; padding:10px 0; }
 .cp-person .chat-avatar { width:36px; height:36px; font-size:12px; }
 .cp-person>.chat-avatar { flex:0 0 36px; }
-.graphite .chat-avatar--person { color:color-mix(in srgb,var(--avatar-color) 35%,#fff); }
+.dark .chat-avatar--person { color:color-mix(in srgb,var(--avatar-color) 35%,#fff); }
 .cp-person strong { font-size:13px; }
 .cp-person small { font-size:11px; margin-top:3px; }
 .cp-panel-body h4 { font-size:12px; margin:22px 0 7px; }

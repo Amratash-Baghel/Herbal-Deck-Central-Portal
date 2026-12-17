@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
+import { useRouteMotion, zoomFor } from "@/lib/motion";
 
 /**
  * The portal's <main>. Chat fills the viewport edge to edge, so on /chat it
@@ -11,6 +13,10 @@ import { usePathname } from "next/navigation";
  * request's x-pathname header) left it stale — /chat → /tasks kept the chat
  * frame (full width, chat padding) and /tasks → /chat missed it. usePathname()
  * gives the same answer during the server render and follows every navigation.
+ *
+ * Studio 23: it also owns the route-enter motion (useRouteMotion) and keeps the
+ * frame's --s23-zoom in step with the window (the first value is set pre-paint
+ * by the root layout script).
  */
 export function DashboardMain({
   className,
@@ -20,8 +26,22 @@ export function DashboardMain({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const ref = useRef<HTMLElement>(null);
+  useRouteMotion(ref, pathname);
+
+  useEffect(() => {
+    const fit = () => document.documentElement.style.setProperty("--s23-zoom", String(zoomFor(window.innerWidth)));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+
   return (
-    <main className={`${pathname === "/chat" ? "chat-page-frame" : ""} ${className}`}>
+    <main
+      id="s23-main"
+      ref={ref}
+      className={`s23-main ${pathname === "/chat" ? "chat-page-frame" : ""} ${className}`}
+    >
       {children}
     </main>
   );

@@ -7,6 +7,7 @@ import { Sidebar } from "@/components/sidebar";
 import { NotificationsProvider } from "@/components/notifications/notifications-provider";
 import { NotificationToaster } from "@/components/notifications/notification-toaster";
 import { DashboardMain } from "@/components/dashboard-main";
+import { ShellToolbar } from "@/components/shell-toolbar";
 import { time } from "@/lib/perf";
 import type { Notification } from "@/lib/types";
 
@@ -57,18 +58,18 @@ export default async function DashboardLayout({
       userId={access.profile.id}
       initial={(notifications ?? []) as Notification[]}
     >
-      <div className="min-h-screen bg-background">
-        <Sidebar
-          profile={access.profile}
-          canManageUsers={access.canManageUsers}
-          canViewReports={access.canViewReports}
-        />
-        {/* A flex column so a page can opt into filling the viewport (chat does
-            this with flex-1) instead of guessing the chrome's height. The width
-            cap scales with the display: comfortable for reading on a laptop,
-            but not leaving half an external monitor empty. */}
-        <div className="flex min-h-screen flex-col md:pl-64">
-          <DashboardMain className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 py-8 md:px-10 md:py-12 tall:max-w-4xl wide:max-w-[min(94vw,calc(100vh*1.7))] ultrawide:max-w-[min(92vw,calc(100vh*2))]">
+      <div className="s23-page">
+        {/* The Studio 23 glass frame: sidebar + page. It is scaled with the
+            window by --s23-zoom (see DashboardMain). The page area is a grid
+            so each page's title and the toolbar share a row (.s23-main). */}
+        <div className="s23-frame s23-glass flex-col md:flex-row">
+          <Sidebar
+            profile={access.profile}
+            canManageUsers={access.canManageUsers}
+            canViewReports={access.canViewReports}
+          />
+          <DashboardMain className="flex-1 px-1.5 py-3">
+            <ShellToolbar />
             {children}
           </DashboardMain>
         </div>

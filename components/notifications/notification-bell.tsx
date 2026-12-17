@@ -12,10 +12,10 @@ import type { Notification } from "@/lib/types";
 /**
  * The notification bell: an unread badge plus a dropdown of recent items.
  * Clicking an item marks it read and navigates to wherever it points (a chat
- * thread, the clearing queue, …). Rendered inside the sidebar; the panel is
- * positioned to sit beside the sidebar on desktop and as a sheet on mobile.
+ * thread, the clearing queue, …). Rendered in the header toolbar (and the
+ * mobile top bar); the panel hangs below it on desktop and is a sheet on mobile.
  */
-export function NotificationBell() {
+export function NotificationBell({ compact = false }: { compact?: boolean }) {
   const {
     notifications,
     unreadCount,
@@ -63,11 +63,15 @@ export function NotificationBell() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-accent hover:text-foreground"
+        className={`relative inline-flex shrink-0 items-center justify-center rounded-full border bg-card p-0 text-foreground transition hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+          compact ? "h-10 w-10" : "h-[46px] w-[46px]"
+        }`}
       >
-        <BellIcon className="h-[18px] w-[18px]" />
+        <span className={`inline-flex items-center justify-center rounded-full border-[1.5px] border-dashed ${compact ? "h-8 w-8" : "h-9 w-9"}`}>
+          <BellIcon className="h-[15px] w-[15px]" />
+        </span>
         {unreadCount > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground">
+          <span className="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[10.5px] font-bold leading-none text-white">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
@@ -87,7 +91,7 @@ export function NotificationBell() {
               onClick={() => setOpen(false)}
               className="fixed inset-0 z-[100] cursor-default"
             />
-            <div className="fixed left-3 right-3 top-16 z-[101] w-auto rounded-2xl border bg-card shadow-lg md:left-[17rem] md:right-auto md:top-4 md:w-96">
+            <div className="fixed left-3 right-3 top-16 z-[101] w-auto rounded-2xl border bg-card shadow-lg md:left-auto md:right-8 md:top-24 md:w-96">
             <div className="flex items-center justify-between border-b px-4 py-3">
               <p className="text-sm font-semibold tracking-tight">Notifications</p>
               <div className="flex items-center gap-3">
