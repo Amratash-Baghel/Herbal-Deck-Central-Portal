@@ -16,7 +16,7 @@ function SubmitButton() {
     <button
       type="submit"
       disabled={pending}
-      className="mt-2 w-full rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-60"
+      className="mt-2 w-full rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-60"
     >
       {pending ? "Sending…" : "Send reset link"}
     </button>
@@ -45,7 +45,7 @@ export function ForgotPasswordForm({ defaultEmail }: { defaultEmail?: string }) 
           required
           defaultValue={defaultEmail}
           placeholder="you@herbaldeck.com"
-          className="rounded-xl border bg-background px-3 py-2 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-h-11 rounded-full border bg-background px-4 py-2 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ring"
         />
       </div>
 
