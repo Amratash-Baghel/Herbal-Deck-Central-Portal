@@ -16,7 +16,7 @@ function SubmitButton() {
     <button
       type="submit"
       disabled={pending}
-      className="mt-2 w-full rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-60"
+      className="s23-btn mt-2"
     >
       {pending ? "Sending…" : "Send reset link"}
     </button>
@@ -32,9 +32,9 @@ export function ForgotPasswordForm({ defaultEmail }: { defaultEmail?: string }) 
   const [state, formAction] = useActionState(requestPasswordReset, initial);
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="email" className="text-sm font-medium">
+    <form action={formAction} className="flex flex-col gap-5">
+      <div className="flex flex-col gap-2">
+        <label htmlFor="email" className="s23-label">
           Account email
         </label>
         <input
@@ -45,14 +45,14 @@ export function ForgotPasswordForm({ defaultEmail }: { defaultEmail?: string }) 
           required
           defaultValue={defaultEmail}
           placeholder="you@herbaldeck.com"
-          className="min-h-11 rounded-full border bg-background px-4 py-2 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ring"
+          className="s23-field"
         />
       </div>
 
       {state.error && (
         <p
           role="alert"
-          className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300"
+          className="s23-alert"
         >
           {state.error}
         </p>
@@ -60,7 +60,7 @@ export function ForgotPasswordForm({ defaultEmail }: { defaultEmail?: string }) 
       {state.success && (
         <p
           role="status"
-          className="rounded-lg bg-accent px-3 py-2 text-sm text-primary"
+          className="s23-note"
         >
           {state.success}
         </p>
@@ -70,7 +70,7 @@ export function ForgotPasswordForm({ defaultEmail }: { defaultEmail?: string }) 
 
       <Link
         href="/login"
-        className="text-center text-xs text-muted-foreground transition hover:text-foreground"
+        className="-my-2 inline-flex min-h-11 items-center justify-center rounded-lg text-[13px] font-medium text-muted-foreground transition hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         Back to sign in
       </Link>

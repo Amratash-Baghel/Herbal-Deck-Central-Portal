@@ -26,7 +26,7 @@ export default async function ForgotPasswordPage({
         error === "expired" ? (
           <p
             role="alert"
-            className="mb-4 rounded-2xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300"
+            className="s23-alert"
           >
             That reset link has expired or was already used. Request a new one
             below.

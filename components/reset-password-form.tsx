@@ -15,7 +15,7 @@ function SubmitButton() {
     <button
       type="submit"
       disabled={pending}
-      className="mt-2 w-full rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-60"
+      className="s23-btn mt-2"
     >
       {pending ? "Saving…" : "Set new password"}
     </button>
@@ -23,16 +23,16 @@ function SubmitButton() {
 }
 
 const inputClass =
-  "min-h-11 rounded-full border bg-background px-4 py-2 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ring";
+  "s23-field";
 
 /** New-password form, submitted to the updatePassword action. */
 export function ResetPasswordForm() {
   const [state, formAction] = useActionState(updatePassword, initial);
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="password" className="text-sm font-medium">
+    <form action={formAction} className="flex flex-col gap-5">
+      <div className="flex flex-col gap-2">
+        <label htmlFor="password" className="s23-label">
           New password
         </label>
         <input
@@ -47,8 +47,8 @@ export function ResetPasswordForm() {
         />
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="confirm" className="text-sm font-medium">
+      <div className="flex flex-col gap-2">
+        <label htmlFor="confirm" className="s23-label">
           Confirm new password
         </label>
         <input
@@ -66,7 +66,7 @@ export function ResetPasswordForm() {
       {state.error && (
         <p
           role="alert"
-          className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300"
+          className="s23-alert"
         >
           {state.error}
         </p>

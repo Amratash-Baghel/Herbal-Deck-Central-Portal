@@ -211,6 +211,138 @@ html.theme-switching *::after {
   mix-blend-mode: normal;
 }
 
+/* ---------------------------------------------------------------------------
+ * Sign-in pages (AuthShell): one glass frame, the photo sharp in the left
+ * panel, the form on a card in the right one. Single column below 1024px.
+ * The entrance is pure CSS so it plays from the first paint (no hydration
+ * flash); the curves approximate the shell's GSAP ones (lib/motion.ts):
+ * expo.out .75s for panels, power4.out .85s + 22ms stagger for the title's
+ * characters, sine.out .55s for the line under it.
+ * ------------------------------------------------------------------------- */
+.s23-auth {
+  zoom: var(--s23-zoom, 1);
+  width: 100%;
+  max-width: 1080px;
+  display: grid;
+  gap: 18px;
+  padding: 10px;
+  border-radius: 28px;
+  box-sizing: border-box;
+}
+@media (min-width: 1024px) {
+  .s23-auth { grid-template-columns: 1.08fr 1fr; min-height: 660px; padding: 18px; border-radius: 40px; }
+}
+
+.s23-auth-photo {
+  position: relative;
+  display: none;
+  overflow: hidden;
+  border-radius: 28px;
+  isolation: isolate;
+}
+@media (min-width: 1024px) {
+  .s23-auth-photo { display: flex; flex-direction: column; justify-content: space-between; }
+}
+/* Night: the same photo, dimmed by a flat layer (cheap to switch, unlike a filter). */
+.s23-auth-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(to top, rgba(14,15,19,.55), rgba(14,15,19,0) 45%);
+}
+.dark .s23-auth-photo::after {
+  background: linear-gradient(to top, rgba(8,9,12,.78), rgba(8,9,12,.52) 45%, rgba(8,9,12,.42));
+}
+
+.s23-auth-panel {
+  display: flex;
+  flex-direction: column;
+  border-radius: 22px;
+  background: var(--card);
+  padding: 20px;
+}
+@media (min-width: 640px) {
+  .s23-auth-panel { border-radius: 28px; padding: 28px 36px; }
+}
+
+.s23-label { font-size: 13px; font-weight: 500; color: var(--muted-foreground); }
+
+.s23-field {
+  height: 48px;
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: var(--muted);
+  padding: 0 16px;
+  font-size: 15px;
+  color: var(--foreground);
+  outline: none;
+  transition: background-color .18s, border-color .18s, box-shadow .18s;
+}
+.s23-field::placeholder { color: var(--muted-foreground); opacity: .7; }
+.s23-field:hover { border-color: var(--border); }
+.s23-field:focus-visible {
+  background: var(--card);
+  border-color: var(--ring);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ring) 14%, transparent);
+}
+
+.s23-btn {
+  display: inline-flex;
+  height: 48px;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity .18s, transform .12s cubic-bezier(.2,.8,.25,1);
+}
+.s23-btn:hover { opacity: .9; }
+.s23-btn:active { transform: scale(.985); }
+.s23-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.s23-btn:disabled { opacity: .6; cursor: progress; transform: none; }
+
+.s23-alert, .s23-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.s23-alert { background: var(--tint); color: var(--tint-ink); }
+.s23-note { background: var(--ok-bg); color: var(--ok); }
+.s23-alert::before, .s23-note::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: .45em;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+@keyframes s23-rise { from { opacity: 0; transform: translateY(18px) scale(.988); } }
+@keyframes s23-char { from { transform: translateY(115%) rotate(6deg); } }
+@keyframes s23-fade { from { opacity: 0; transform: translateY(6px); } }
+@keyframes s23-settle { from { transform: scale(1.08); } }
+
+.s23-auth-in { animation: s23-rise .75s cubic-bezier(.16,1,.3,1) both; animation-delay: var(--d, 0s); }
+.s23-auth [data-ch] { animation: s23-char .85s cubic-bezier(.22,1,.36,1) both; animation-delay: calc(.18s + var(--i) * 22ms); }
+.s23-auth-sub { animation: s23-fade .55s cubic-bezier(.61,1,.88,1) .38s both; }
+.s23-auth-settle { animation: s23-settle 1.6s cubic-bezier(.16,1,.3,1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .s23-auth, .s23-auth * { animation: none !important; }
+}
+
 /* The page area. A grid so a page's PageHeader (.s23-ph) and the shell toolbar
  * share the first row (title left, pills right); every other child spans both
  * columns. Below 1360px the toolbar drops under the title. */

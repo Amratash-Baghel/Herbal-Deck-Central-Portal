@@ -18,3 +18,7 @@ for (const [out, mod] of variants) {
   const info = await sharp(src).resize({ width: 1600 }).blur(2.4).modulate(mod).jpeg({ quality: 70, mozjpeg: true }).toFile(out);
   console.log(out, Math.round(info.size / 1024) + " KB");
 }
+
+// The sign-in pages show the same photo sharp, in a panel at most ~620px wide (1240 for 2x screens).
+const photo = await sharp(src).resize({ width: 1240 }).modulate({ saturation: 0.85 }).jpeg({ quality: 76, mozjpeg: true }).toFile("public/studio23/auth-photo.jpg");
+console.log("public/studio23/auth-photo.jpg", Math.round(photo.size / 1024) + " KB");
