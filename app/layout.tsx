@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Urbanist } from "next/font/google";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { LEGACY_THEMES } from "@/lib/themes";
+import { SceneCycler } from "@/components/scene-cycler";
 import "./globals.css";
 
 const urbanist = Urbanist({
@@ -45,9 +46,8 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: initScript }} />
       </head>
       <body className="min-h-full">
-        {/* The Studio 23 photo, pre-baked per theme (no CSS filter); CSS shows one. */}
-        <div className="s23-scene s23-scene-light" aria-hidden="true" />
-        <div className="s23-scene s23-scene-dark" aria-hidden="true" />
+        {/* Calm nature photos, pre-baked per theme (no CSS filter), cross-fading over time. */}
+        <SceneCycler />
         {children}
         <SpeedInsights />
       </body>

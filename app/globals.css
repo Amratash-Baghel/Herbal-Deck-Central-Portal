@@ -156,10 +156,13 @@ body {
   pointer-events: none;
   background: center / cover no-repeat;
 }
-.s23-scene-light { background-image: url(/studio23/bg-light.jpg); }
-.s23-scene-dark { background-image: url(/studio23/bg-dark.jpg); visibility: hidden; }
+/* Image set inline per scene by SceneCycler; the next scene fades in over the last. */
+.s23-scene-dark { visibility: hidden; }
 .dark .s23-scene-light { visibility: hidden; }
 .dark .s23-scene-dark { visibility: visible; }
+@keyframes s23-scene-in { from { opacity: 0; } }
+.s23-scene-in { animation: s23-scene-in 2.4s cubic-bezier(.45,0,.55,1) both; }
+@media (prefers-reduced-motion: reduce) { .s23-scene-in { animation: none; } }
 
 .s23-page {
   position: relative;

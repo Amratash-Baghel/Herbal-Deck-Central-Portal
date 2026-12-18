@@ -1,12 +1,11 @@
 import type { CSSProperties, ReactNode } from "react";
-import Image from "next/image";
-import photo from "@/public/studio23/auth-photo.jpg";
 import { Logo } from "@/components/logo";
+import { ScenePhoto } from "@/components/scene-cycler";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 /**
  * The signed-out pages (login, forgot / reset password). One glass frame on the
- * page photo: the photo again, sharp, in the left panel (desktop only), and the
+ * page photo: the same scene as the background, sharp, in the left panel (desktop only), and the
  * form on a card in the right one. The entrance animation is CSS-only (see
  * `.s23-auth` in globals.css), so it plays from the first paint.
  */
@@ -27,14 +26,9 @@ export function AuthShell({
     <main className="s23-page flex items-center justify-center">
       <div className="s23-glass s23-auth">
         <aside className="s23-auth-photo s23-auth-in p-8 text-white" aria-hidden="true">
-          <Image
-            src={photo}
-            alt=""
-            fill
-            sizes="(min-width: 1024px) 600px, 1px"
-            placeholder="blur"
-            className="s23-auth-settle -z-10 object-cover object-[64%_center]"
-          />
+          <div className="s23-auth-settle absolute inset-0 -z-10">
+            <ScenePhoto />
+          </div>
           <Logo width={164} />
           <div className="max-w-[300px]">
             <p className="text-[26px] font-medium leading-[1.15] tracking-[-0.02em]">
