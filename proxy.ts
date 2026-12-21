@@ -10,6 +10,12 @@ export async function proxy(request: NextRequest) {
   if (process.env.NODE_ENV === "development" && request.nextUrl.pathname === "/preview/chat") {
     return NextResponse.next();
   }
+  // Vercel Cron calls these with `Authorization: Bearer <CRON_SECRET>` and no
+  // session cookie; the login redirect would stop them before they run. Each
+  // cron route checks the secret itself and refuses everything else.
+  if (request.nextUrl.pathname.startsWith("/api/cron/")) {
+    return NextResponse.next();
+  }
   return await updateSession(request);
 }
 

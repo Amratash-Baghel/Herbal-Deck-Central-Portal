@@ -17,24 +17,33 @@ const ALLOWED = new Set([
 // Normalise a couple of legacy tags the editor may emit.
 const TAG_ALIAS: Record<string, string> = { strike: "s" };
 
+// A tag can't contain another `<`, so markup can never be assembled across a
+// removed tag (`<<img>img onerror=…>` used to collapse into a live <img>).
+const TAG = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b[^<>]*>/g;
+// Text between tags: every stray < and > becomes an entity, so nothing left
+// over can be parsed as markup. `&` is left alone: an entity in text content
+// decodes to a character, never to a tag.
+const escapeText = (s: string) => s.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 export function sanitizeRichText(input: string | null | undefined): string {
   if (!input) return "";
-  // Drop anything that looks like a script/style block outright, then rebuild
-  // from the remaining tags using the allowlist (attributes always removed).
-  const withoutBlocks = input
+  // Drop script/style blocks with their contents, then rebuild in one pass:
+  // allowlisted tags become bare tags (attributes always removed), other tags
+  // are dropped, and the text between them is escaped.
+  const source = input
     .replace(/<\s*(script|style)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
     .slice(0, 20000); // hard length cap
 
-  const clean = withoutBlocks.replace(/<\/?([a-zA-Z0-9]+)[^>]*>/g, (_m, rawTag) => {
-    const tag = String(rawTag).toLowerCase();
-    if (!ALLOWED.has(tag)) return "";
-    const canonical = TAG_ALIAS[tag] ?? tag;
-    const closing = /^<\s*\//.test(_m) ? "/" : "";
-    // Rebuild as a bare tag with no attributes.
-    return `<${closing}${canonical}>`;
-  });
-
-  return clean.trim();
+  let out = "";
+  let last = 0;
+  for (const m of source.matchAll(TAG)) {
+    out += escapeText(source.slice(last, m.index));
+    const tag = m[2].toLowerCase();
+    if (ALLOWED.has(tag)) out += `<${m[1]}${TAG_ALIAS[tag] ?? tag}>`;
+    last = m.index + m[0].length;
+  }
+  out += escapeText(source.slice(last));
+  return out.trim();
 }
 
 /**

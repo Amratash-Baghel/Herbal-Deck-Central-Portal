@@ -29,7 +29,7 @@ export async function inviteUser(
   _prevState: MutationState,
   formData: FormData,
 ): Promise<MutationState> {
-  await requireUserManager();
+  const access = await requireUserManager();
 
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const fullName = String(formData.get("full_name") ?? "").trim();
@@ -49,6 +49,10 @@ export async function inviteUser(
   }
   if (!["admin", "employee", "team_lead", "hr_management"].includes(role)) {
     return { error: "Invalid role.", success: null };
+  }
+  // Owner-level accounts are created by owners only (same rule as setUserRole).
+  if (role === "admin" && !access.isAdmin) {
+    return { error: "Only an owner can create another owner account.", success: null };
   }
 
   const admin = createAdminClient();
@@ -129,7 +133,7 @@ export async function setUserDepartments(
   _prevState: MutationState,
   formData: FormData,
 ): Promise<MutationState> {
-  await requireUserManager();
+  const access = await requireUserManager();
 
   const userId = String(formData.get("user_id") ?? "");
   const departmentIds = formData
@@ -142,6 +146,15 @@ export async function setUserDepartments(
   }
 
   const admin = createAdminClient();
+
+  // Only an owner can change an owner's departments (same rule as deactivate).
+  if (!access.isAdmin) {
+    const { data: target } = await admin.from("profiles").select("role").eq("id", userId).maybeSingle();
+    if (!target) return { error: "Unknown user.", success: null };
+    if ((target as { role: Role }).role === "admin") {
+      return { error: "Only an owner can change an owner's departments.", success: null };
+    }
+  }
 
   const { error: delError } = await admin
     .from("profile_departments")
@@ -228,11 +241,16 @@ export async function deactivateEmployee(formData: FormData): Promise<void> {
 
 /** Server Action: restore a previously deactivated employee. */
 export async function reactivateEmployee(formData: FormData): Promise<void> {
-  await requireUserManager();
+  const access = await requireUserManager();
   const userId = String(formData.get("user_id") ?? "");
   if (!userId) return;
 
   const admin = createAdminClient();
+  // Only an owner can restore an owner (mirrors deactivateEmployee).
+  const { data: target } = await admin.from("profiles").select("role").eq("id", userId).maybeSingle();
+  if (!target) return;
+  if ((target as { role: Role }).role === "admin" && !access.isAdmin) return;
+
   await admin.from("profiles").update({ deactivated_at: null }).eq("id", userId);
   try {
     await admin.auth.admin.updateUserById(userId, { ban_duration: "none" });
