@@ -3,7 +3,7 @@
  * whose sign-in is older than it is ended (lib/supabase/middleware.ts). Move it
  * forward to do the same again. Sign-ins after it are not affected.
  */
-export const SIGN_IN_AGAIN_AT = Date.parse("2026-12-22T18:15:00+05:30");
+export const SIGN_IN_AGAIN_AT = Date.parse("2026-12-22T18:05:00+05:30");
 
 /**
  * `amr` in the session's verified claims says when the person actually signed
