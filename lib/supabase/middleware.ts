@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { mustSignInAgain } from "@/lib/sign-in-again";
 
 /**
  * Refreshes the Supabase auth session on every request and enforces coarse
@@ -46,7 +47,13 @@ export async function updateSession(request: NextRequest) {
   // request. (With legacy symmetric keys it falls back to the Auth server, so
   // it is never slower than getUser().)
   const { data } = await supabase.auth.getClaims();
-  const user = data?.claims ?? null;
+  let user = data?.claims ?? null;
+  // Not on /auth: a recovery link needs the cookies signOut would clear.
+  if (user && !request.nextUrl.pathname.startsWith("/auth") && mustSignInAgain(user)) {
+    // Ends this session and clears its cookies (through setAll above).
+    await supabase.auth.signOut({ scope: "local" });
+    user = null;
+  }
 
   const { pathname } = request.nextUrl;
   // Public routes: the login screen, the "forgot password" request page, and
@@ -62,7 +69,9 @@ export async function updateSession(request: NextRequest) {
   if (!user && !isPublicRoute) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    return NextResponse.redirect(url);
+    const redirect = NextResponse.redirect(url);
+    supabaseResponse.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+    return redirect;
   }
 
   // Already signed in but on the login page → go to the dashboard.

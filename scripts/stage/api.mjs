@@ -102,7 +102,7 @@ function selection(table, source, select, params, extra = {}) {
 const b64 = (x) => Buffer.from(typeof x === "string" ? x : JSON.stringify(x)).toString("base64url");
 const sign = (s) => createHmac("sha256", SECRET).update(s).digest("base64url");
 function jwt(user) {
-  const now = Math.floor(Date.now() / 1000), body = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: user.id, email: user.email, role: "authenticated", aud: "authenticated", session_id: randomUUID(), iat: now, exp: now + 36000 })}`;
+  const now = Math.floor(Date.now() / 1000), body = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: user.id, email: user.email, role: "authenticated", aud: "authenticated", session_id: randomUUID(), amr: [{ method: "password", timestamp: now }], iat: now, exp: now + 36000 })}`;
   return `${body}.${sign(body)}`;
 }
 function identity(token) {

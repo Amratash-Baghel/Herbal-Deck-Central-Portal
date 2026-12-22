@@ -1,6 +1,6 @@
 "use server";
 
-
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 
 export interface ResetRequestState {
@@ -34,7 +34,10 @@ export async function requestPasswordReset(
   // forwards to `/reset-password`). The origin is derived from the request so it
   // works on both localhost and the deployed domain. This URL must be added to
   // Supabase → Auth → URL Configuration → Redirect URLs.
+  // On Vercel the request's own origin is safe: Next.js refuses an action whose
+  // Origin is not the host, and Vercel only routes this project's domains.
   const origin = process.env.PORTAL_ORIGIN ||
+    (process.env.VERCEL && (await headers()).get("origin")) ||
     (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` :
       process.env.NODE_ENV === "development" ? "http://localhost:3000" : "");
   const redirectTo = origin

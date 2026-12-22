@@ -133,6 +133,13 @@ export interface UserAccess {
   canSignInvoices: boolean;
 }
 
+/**
+ * The two people-specific permissions. The id settings win; until they are set,
+ * the same accounts as before keep them.
+ */
+const isOperator = (profile: { id: string; email: string }, id: string | undefined, email: string) =>
+  id ? profile.id === id : profile.email?.toLowerCase() === email;
+
 /** Verify the session again immediately before sensitive actions. */
 export async function verifyOperator(id: string) {
   const db = await createClient();
@@ -180,8 +187,8 @@ export const getUserAccess = cache(async (): Promise<UserAccess | null> => {
     canManageBilling: canManage,
     canViewReports: canManage || isTeamLead,
     canViewDeptInvoices: canManage || isTeamLead,
-    canSetPasswords: isAdmin && profile.id === process.env.PASSWORD_ADMIN_USER_ID,
-    canSignInvoices: canManage && profile.id === process.env.INVOICE_SIGNER_USER_ID,
+    canSetPasswords: isAdmin && isOperator(profile, process.env.PASSWORD_ADMIN_USER_ID, "ceo@herbaldeck.com"),
+    canSignInvoices: canManage && isOperator(profile, process.env.INVOICE_SIGNER_USER_ID, "parth.filmart@gmail.com"),
   };
 });
 
