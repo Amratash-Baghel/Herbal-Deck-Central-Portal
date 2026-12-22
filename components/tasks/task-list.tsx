@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { statusLabel, noteColor, noteSwatch } from "@/lib/tasks";
 import { localDateISO, daysUntil } from "@/lib/time";
 import { ChevronDownIcon } from "@/components/icons";
@@ -199,6 +199,14 @@ export function TaskList({
   }, [filtered, groupBy, deptOf, nameOf, tests]);
 
   // Nothing to collapse, or you've asked a pointed question — show the answer.
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash.startsWith("#task-")) return;
+    const item = document.getElementById(hash.slice(1));
+    const group = item?.closest("details");
+    if (group) group.open = true;
+    item?.scrollIntoView({block:"center"});
+  }, []);
   const autoOpen = groups.length === 1 || lens !== "";
 
   function renderRow(t: TaskRow) {
@@ -207,6 +215,7 @@ export function TaskList({
     return (
       <li
         key={t.id}
+        id={`task-${t.id}`}
         // Ownership still reads at a glance, but as a stripe rather than a
         // full colour block — so overdue red can be the loudest thing here.
         style={{

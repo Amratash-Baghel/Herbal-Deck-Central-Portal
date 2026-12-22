@@ -1,6 +1,8 @@
+import { authorizedCron } from "@/lib/cron-auth";
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { notifyUsers, type NewNotification } from "@/lib/notifications";
+import { sendNotificationBatch, type NewNotification } from "@/lib/notifications";
+import { fetchAll } from "@/lib/query";
 import { localDateISO } from "@/lib/time";
 
 /**
@@ -12,6 +14,8 @@ import { localDateISO } from "@/lib/time";
  *   2. Task deadline notifications:
  *        - due tomorrow  → remind the assignee
  *        - overdue       → notify the assignee AND their department's team lead(s)
+ *      Each reaches a person once a day per task (dedupe keys), so the job can be
+ *      run again after a partial failure.
  *   3. Daily housekeeping: archives "Done" tasks older than 7 days.
  *
  * Protected by the same `CRON_SECRET` bearer token Vercel sends automatically.
@@ -24,9 +28,7 @@ type TaskRow = {
 };
 
 export async function GET(request: NextRequest) {
-  const expected = process.env.CRON_SECRET;
-  const authHeader = request.headers.get("authorization");
-  if (!expected || authHeader !== `Bearer ${expected}`) {
+  if (!authorizedCron(request.headers.get("authorization"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -37,32 +39,37 @@ export async function GET(request: NextRequest) {
   // Sunday is a non-working day: never flag attendance as incomplete on Sundays.
   const isSunday = new Date(`${today}T00:00:00Z`).getUTCDay() === 0;
 
-  const [{ data: incomplete }, { data: archived }, { data: dueSoon }, { data: overdue }] =
+  const openTasks = (when: "eq" | "lt", day: string) =>
+    fetchAll<TaskRow>((from, to) =>
+      admin
+        .from("tasks")
+        .select("id, title, assigned_to, department_id")
+        .filter("deadline", when, day)
+        .neq("status", "done")
+        .eq("archived", false)
+        .not("assigned_to", "is", null)
+        .order("id")
+        .range(from, to),
+    );
+
+  const results =
     await Promise.all([
       isSunday
-        ? Promise.resolve({ data: 0 })
+        ? Promise.resolve({ data: 0, error: null })
         : admin.rpc("finalize_incomplete_attendance", { d: today }),
       admin.rpc("archive_stale_done_tasks"),
-      admin
-        .from("tasks")
-        .select("id, title, assigned_to, department_id")
-        .eq("deadline", tomorrow)
-        .neq("status", "done")
-        .eq("archived", false)
-        .not("assigned_to", "is", null),
-      admin
-        .from("tasks")
-        .select("id, title, assigned_to, department_id")
-        .lt("deadline", today)
-        .neq("status", "done")
-        .eq("archived", false)
-        .not("assigned_to", "is", null),
+      openTasks("eq", tomorrow),
+      openTasks("lt", today),
     ]);
 
+  if (results.some(result => result.error)) {
+    return NextResponse.json({ error: "EOD finalization incomplete" }, { status: 503 });
+  }
+  const [{ data: incomplete }, { data: archived }, { data: dueSoon }, { data: overdue }] = results;
   const notifications: NewNotification[] = [];
 
   // Due tomorrow → the assignee.
-  for (const t of (dueSoon ?? []) as TaskRow[]) {
+  for (const t of dueSoon ?? []) {
     if (!t.assigned_to) continue;
     notifications.push({
       recipientId: t.assigned_to,
@@ -71,26 +78,28 @@ export async function GET(request: NextRequest) {
       body: `Task "${t.title}" is due tomorrow`,
       link: "/tasks",
       data: { taskId: t.id },
+      dedupeKey: `due:${t.id}:${tomorrow}`,
     });
   }
 
   // Overdue → the assignee + their department's team lead(s).
-  const overdueTasks = (overdue ?? []) as TaskRow[];
+  const overdueTasks = overdue ?? [];
   if (overdueTasks.length > 0) {
     // Map department → active team-lead ids (one query each, then join).
     const deptIds = [...new Set(overdueTasks.map((t) => t.department_id))];
-    const { data: leadIds } = await admin
-      .from("profiles")
-      .select("id")
-      .eq("role", "team_lead")
-      .is("deactivated_at", null);
-    const leadSet = new Set((leadIds ?? []).map((r) => r.id as string));
-    const { data: memb } = await admin
-      .from("profile_departments")
-      .select("profile_id, department_id")
-      .in("department_id", deptIds);
+    const [leads, memberships] = await Promise.all([
+      fetchAll<{ id: string }>((from, to) =>
+        admin.from("profiles").select("id").eq("role", "team_lead").is("deactivated_at", null).order("id").range(from, to)),
+      fetchAll<{ profile_id: string; department_id: string }>((from, to) =>
+        admin.from("profile_departments").select("profile_id, department_id").in("department_id", deptIds)
+          .order("profile_id").order("department_id").range(from, to)),
+    ]);
+    if (leads.error || memberships.error) {
+      return NextResponse.json({ error: "Lead lookup failed" }, { status: 503 });
+    }
+    const leadSet = new Set((leads.data ?? []).map((r) => r.id));
     const leadsByDept = new Map<string, string[]>();
-    for (const m of (memb ?? []) as { profile_id: string; department_id: string }[]) {
+    for (const m of memberships.data ?? []) {
       if (!leadSet.has(m.profile_id)) continue;
       const list = leadsByDept.get(m.department_id) ?? [];
       list.push(m.profile_id);
@@ -109,12 +118,15 @@ export async function GET(request: NextRequest) {
           body: `Task "${t.title}" is overdue`,
           link: "/tasks",
           data: { taskId: t.id },
+          dedupeKey: `overdue:${t.id}:${today}`,
         });
       }
     }
   }
 
-  await notifyUsers(notifications);
+  if (!(await sendNotificationBatch(notifications))) {
+    return NextResponse.json({ error: "Task notification delivery failed" }, { status: 503 });
+  }
 
   return NextResponse.json({
     markedIncomplete: incomplete ?? 0,

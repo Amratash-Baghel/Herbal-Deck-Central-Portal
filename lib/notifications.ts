@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { chunks, fetchAll, notMigrated } from "@/lib/query";
 import type { NotificationType } from "@/lib/types";
 
 /**
@@ -20,6 +21,11 @@ export interface NewNotification {
   link?: string;
   /** Structured payload, e.g. { conversationId } so the UI can react locally. */
   data?: Record<string, unknown> | null;
+  /**
+   * Names one scheduled alert ("overdue:<task>:<day>"). A person receives each
+   * key once, however often the job that sends it runs.
+   */
+  dedupeKey?: string;
 }
 
 /**
@@ -28,6 +34,14 @@ export interface NewNotification {
  * action (posting an invoice, sending a message). Errors are logged instead.
  */
 export async function notifyUsers(items: NewNotification[]): Promise<void> {
+  await sendNotificationBatch(items);
+}
+
+/**
+ * Insert notifications in bounded batches. False means some were not written;
+ * calling again with the same dedupe keys delivers only the missing ones.
+ */
+export async function sendNotificationBatch(items: NewNotification[]): Promise<boolean> {
   const rows = items
     .filter((n) => n.recipientId)
     .map((n) => ({
@@ -37,17 +51,54 @@ export async function notifyUsers(items: NewNotification[]): Promise<void> {
       body: n.body ?? "",
       link: n.link ?? null,
       data: n.data ?? null,
+      ...(n.dedupeKey ? { dedupe_key: n.dedupeKey } : {}),
     }));
-  if (rows.length === 0) return;
+  if (rows.length === 0) return true;
 
   try {
     const admin = createAdminClient();
-    const { error } = await admin.from("notifications").insert(rows);
-    if (error) console.error("notifyUsers insert failed:", error.message);
-  } catch (err) {
-    // e.g. SUPABASE_SERVICE_ROLE_KEY missing — don't break the caller.
-    console.error("notifyUsers failed:", err);
+    const scheduled = rows.some((r) => r.dedupe_key);
+    let ok = true;
+    for (const batch of chunks(rows, 500)) {
+      const { error: failed } = scheduled
+        ? await admin.from("notifications").upsert(batch, { onConflict: "recipient_id,dedupe_key", ignoreDuplicates: true })
+        : await admin.from("notifications").insert(batch);
+      const error = scheduled && notMigrated(failed) ? await insertUnsent(admin, batch) : failed;
+      if (error) console.error("Notification insert failed", error.code);
+      ok &&= !error;
+    }
+    return ok;
+  } catch {
+    console.error("Notification delivery failed");
+    return false;
   }
+}
+
+/**
+ * Before migration 0035 there is no dedupe key to rely on, so skip what these
+ * people already received in the last 20 hours. Covers a retry or a re-run, not
+ * two runs at the same instant.
+ */
+async function insertUnsent(
+  admin: ReturnType<typeof createAdminClient>,
+  batch: { recipient_id: string; type: string; body: string; data: unknown; dedupe_key?: string }[],
+) {
+  const same = (n: { recipient_id: string; type: string; data: unknown }) =>
+    `${n.recipient_id}|${n.type}|${(n.data as { taskId?: string } | null)?.taskId ?? ""}`;
+  const since = new Date(Date.now() - 20 * 3_600_000).toISOString();
+  const { data: sent, error } = await fetchAll<{ recipient_id: string; type: string; data: unknown }>((from, to) =>
+    admin
+      .from("notifications")
+      .select("id, recipient_id, type, data")
+      .in("type", [...new Set(batch.map((n) => n.type))])
+      .gte("created_at", since)
+      .order("id")
+      .range(from, to),
+  );
+  if (error) return error;
+  const had = new Set(sent!.map(same));
+  const rows = batch.filter((n) => !had.has(same(n))).map((n) => ({ ...n, dedupe_key: undefined }));
+  return rows.length ? (await admin.from("notifications").insert(rows)).error : null;
 }
 
 /**

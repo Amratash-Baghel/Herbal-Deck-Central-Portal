@@ -105,7 +105,7 @@ export function InvoiceManageActions({
                 ref={fileInputRef}
                 type="file"
                 name="file"
-                accept="application/pdf,image/*"
+                accept="application/pdf,image/png,image/jpeg,image/webp"
                 className="hidden"
                 onChange={() => uploadFormRef.current?.requestSubmit()}
               />
@@ -124,7 +124,7 @@ export function InvoiceManageActions({
                     ref={proofInputRef}
                     type="file"
                     name="file"
-                    accept="application/pdf,image/*"
+                    accept="application/pdf,image/png,image/jpeg,image/webp"
                     className="hidden"
                     onChange={() => clearFormRef.current?.requestSubmit()}
                   />

@@ -7,7 +7,7 @@ import { useLiveChat, type LiveMessage, type Participant } from "./use-live-chat
 import { sendMessage, editChatMessage, deleteChatMessage, setMessageReaction, setMessagePin, startDirectMessage, createGroup, renameGroup, addGroupMembers, removeGroupMember, leaveGroup } from "@/app/(dashboard)/chat/actions";
 import { MessageAttachments } from "./message-attachments";
 import { LinkPreviewCards } from "./link-preview";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { PageHeader } from "@/components/page-header";
 import { MessageActionPopover } from "./message-actions";
 import { GifPicker } from "./gif-picker";
 import { shrinkImage } from "@/lib/shrink-image";
@@ -16,6 +16,7 @@ import { GroupBadge } from "./group-badges";
 import { canGroup, isNearBottom, formatConversationDate, messageTextParts, insertAt, isGifUrl, previewText, PICKER_EMOJI } from "./chat-model";
 import { detectShareLinks, checkFile, uploadChatAttachment, ATTACHMENT_ACCEPT, MAX_ATTACHMENTS_PER_MESSAGE, USE_DRIVE, type Attachment } from "@/lib/chat-attachments";
 import { dateFormat } from "@/lib/time";
+import { perfEnd, perfStart } from "@/lib/client-perf";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ConversationSummary, DirectoryEntry } from "./types";
@@ -261,6 +262,8 @@ export function LiveChat({ me, directory: initialDirectory, conversations: initi
   useEffect(()=>{
     if(scrollBottom.current && thread.current) thread.current.scrollTop=thread.current.scrollHeight;
   },[base,selected]);
+  useEffect(()=>{if(selected) perfEnd("chat:selected","chat:open",false);},[selected]);
+  useEffect(()=>{if(selected && !loading) perfEnd("chat:readable","chat:open");},[selected,loading]);
   useEffect(()=>{
     let cancelled=false;
     const query=threadQuery.trim().slice(0,200);
@@ -346,7 +349,7 @@ export function LiveChat({ me, directory: initialDirectory, conversations: initi
   function setText(value: string) { requestId.current=null; if (editing) setEditText(value); else setStore(s => ({ ...s, drafts: { ...s.drafts, [selected]: value } })); setMentionOpen(true); setMentionIndex(0); }
   function open(id:string) {
     if(sendingRef.current) {setNotice("Wait for this send to finish before switching conversations.");return;}
-    scrollBottom.current=true;
+    scrollBottom.current=true;perfStart("chat:open");
     live.select(id);setMobileThread(true);setReply(null);setEditing(null);setMenu(null);setPanel(null);setThreadQuery("");setFiles([]);setAway(false);requestId.current=null;
   }
   async function mutate(action:()=>Promise<{ok:boolean;error?:string;message?:LiveMessage}>) {
@@ -355,7 +358,8 @@ export function LiveChat({ me, directory: initialDirectory, conversations: initi
     try {
       const result=await action();
       if(!result.ok) setNotice(result.error || "Could not save this change.");
-      else {if(result.message) await live.accept(result.message); await live.sync(); await live.refreshConversations();}
+      else if(result.message) live.accept(result.message);
+      else {void live.refreshConversations(); await live.sync();}
       return result.ok;
     } catch {setNotice("Could not save this change. Check your connection and try again.");return false;}
     finally {setActionBusy(false);}
@@ -363,12 +367,12 @@ export function LiveChat({ me, directory: initialDirectory, conversations: initi
   async function send() {
     if(sendingRef.current || !selected || (!text.trim() && !files.length) || loading || !ready || offline) return;
     if(text.trim().length>4000) {setNotice("Messages can contain up to 4,000 characters.");return;}
-    sendingRef.current=true;setSending(true);
+    sendingRef.current=true;setSending(true);perfStart("chat:send");
     try {
       if(editing) {
         const result=await editChatMessage(editing.id,text);
         if(!result.ok || !result.message) {setNotice(result.error || "Could not edit message.");return;}
-        await live.accept(result.message);setEditing(null);setEditText("");
+        live.accept(result.message);setEditing(null);setEditText("");
       } else {
         const attachments:Attachment[]=[];
         if(files.length) {
@@ -388,7 +392,7 @@ export function LiveChat({ me, directory: initialDirectory, conversations: initi
         const result=await sendMessage(selected,text,current.participantIds.filter(id=>id!==me.id && text.includes(`@${name(id)}`)),attachments,
           advanced ? {clientRequestId:requestId.current,replyToId:reply?.id}:undefined);
         if(!result.ok || !result.message) {setNotice(result.error || "Send failed. Your draft and files are kept for retry.");return;}
-        await live.accept(result.message);
+        live.accept(result.message);perfEnd("chat:send-ack","chat:send");
         setStore(s=>({...s,drafts:{...s.drafts,[selected]:""}}));setReply(null);setFiles([]);requestId.current=null;
       }
       if(live.windowed) await live.latest();
@@ -410,7 +414,7 @@ export function LiveChat({ me, directory: initialDirectory, conversations: initi
     try {
       const result=await sendMessage(selected,url,[],[],advanced ? {clientRequestId:crypto.randomUUID(),replyToId:reply?.id}:undefined);
       if(!result.ok || !result.message) {setNotice(result.error || "Could not send the GIF.");return;}
-      await live.accept(result.message);
+      live.accept(result.message);
       setReply(null);
       if(live.windowed) await live.latest();
       scrollBottom.current=true;live.setAtBottom(true);setAway(false);
@@ -476,8 +480,9 @@ export function LiveChat({ me, directory: initialDirectory, conversations: initi
     pointerMove: event => { const press = longPress.current; if (press && Math.hypot(event.clientX - press.x,event.clientY - press.y) > 10) cancelLongPress(); },
     cancelLongPress: () => cancelLongPress(),
   });
-  return <section className={`cp-page ${panel ? "has-panel" : ""}`} aria-label="Team chat">
-    <div className="cp-page-heading"><div><h1><span className="cp-brand-mark"><GroupBadge name="leaf"/></span>Chat<span className="cp-heading-divider"/>Herbal Deck</h1></div><div className="cp-heading-controls"><Link href="/profile" className="cp-profile-link" title="Change your profile picture">{avatar(me.id,false,"message")}<span>My picture</span></Link><div className="cp-theme"><ThemeToggle/></div></div></div>
+  // The header is a sibling of the workspace so it shares the shell toolbar's row.
+  return <><PageHeader title="Chat" action={<Link href="/profile" className="cp-profile-link" title="Change your profile picture">{avatar(me.id,false,"message")}<span>My picture</span></Link>}/>
+  <section className={`cp-page ${panel ? "has-panel" : ""}`} aria-label="Team chat">
     {storageError && <p role="alert">Browser storage is full or unavailable. Changes will last until this page is closed.</p>}
     <div className={`cp-workspace ${mobileThread ? "cp-thread-open" : ""}`}>
       <aside className="cp-list" aria-label="Conversations">
@@ -533,5 +538,5 @@ export function LiveChat({ me, directory: initialDirectory, conversations: initi
       </section>
     </div>
     {notice && <div className="cp-toast" role="status">{notice}</div>}
-  </section>;
+  </section></>;
 }

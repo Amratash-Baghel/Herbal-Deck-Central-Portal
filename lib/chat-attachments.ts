@@ -20,10 +20,7 @@ export const MAX_ATTACHMENTS_PER_MESSAGE = 6;
  *  type and any size is accepted. */
 export const USE_DRIVE = process.env.NEXT_PUBLIC_CHAT_STORAGE === "gdrive";
 
-/** Drive files above this go straight from the browser to Google (resumable,
- *  no size limit) and are opened from Google by a secret link. Smaller ones
- *  pass through the portal, which checks chat membership on every open. It
- *  sits under Vercel's ~4.5 MB request limit. */
+/** Larger uploads use resumable Drive sessions. Downloads always check membership. */
 export const DIRECT_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 export type AttachmentKind = "image" | "video" | "document";
@@ -199,26 +196,6 @@ export function isDrivePath(path: string): boolean {
   return /^[^/]+\/gdrive\//.test(path);
 }
 
-/** The Google Drive file id inside a Drive attachment path. */
-export function driveFileId(path: string): string | null {
-  return path.match(/^[^/]+\/gdrive\/([A-Za-z0-9_-]+)\./)?.[1] ?? null;
-}
-
-/** Large Drive files are opened straight from Google by their secret link. */
-export function isLinkShared(att: { path: string; size: number }): boolean {
-  return isDrivePath(att.path) && att.size > DIRECT_UPLOAD_BYTES;
-}
-
-/** Google's own pages for a link-shared file. */
-export function driveLinks(fileId: string) {
-  return {
-    view: `https://drive.google.com/file/d/${fileId}/view`,
-    preview: `https://drive.google.com/file/d/${fileId}/preview`,
-    thumbnail: `https://drive.google.com/thumbnail?id=${fileId}&sz=w800`,
-    download: `https://drive.usercontent.google.com/download?id=${fileId}&export=download`,
-  };
-}
-
 export function uploadChatAttachment(opts: {
   conversationId: string;
   file: File;
@@ -374,7 +351,7 @@ function putChunk(
  * the browser sends the file straight there in 16 MB chunks — nothing passes
  * through Vercel, so there is no size cap. A dropped connection resumes from
  * the last chunk Google confirmed instead of starting over. The portal then
- * switches on the file's secret link and returns the attachment.
+ * checks ownership and returns the attachment.
  */
 async function uploadStraightToDrive(opts: {
   conversationId: string;

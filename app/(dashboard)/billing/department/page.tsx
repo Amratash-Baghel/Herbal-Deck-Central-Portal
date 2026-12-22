@@ -3,18 +3,27 @@ import { getUserAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PageHeader } from "@/components/page-header";
-import { DeptInvoicesList, type DeptInvoiceRow } from "@/components/dept-invoices-list";
+import { DeptInvoicesList, DEPT_SORTS, type DeptInvoiceRow } from "@/components/dept-invoices-list";
+import { Pager } from "@/components/pager";
 import { time } from "@/lib/perf";
+import { containsAny, pageNumber } from "@/lib/query";
 import { INVOICE_LIST_COLUMNS, type Invoice } from "@/lib/types";
 
-type ProfileRow = { id: string; full_name: string | null; email: string };
+type Search = { q?: string; sort?: string; page?: string };
+type Row = Invoice & { creator: { full_name: string | null; email: string } | null };
+
+const PER_PAGE = 50;
 
 /**
  * Department invoices — read-only. Team leads see invoices posted by their
  * department(s); admins + HR can also open it (scoped to their department[s]).
  * Clearing/rejecting stays in the "Clear" tab (billing managers only).
  */
-export default async function DepartmentInvoicesPage() {
+export default async function DepartmentInvoicesPage({
+  searchParams,
+}: {
+  searchParams: Promise<Search>;
+}) {
   const access = await getUserAccess();
   if (!access) redirect("/login");
   if (!access.canViewDeptInvoices) redirect("/billing");
@@ -33,23 +42,44 @@ export default async function DepartmentInvoicesPage() {
     );
   }
 
-  const [{ data: invoiceRows }, { data: profs }] = await time(
-    "billing/department:queries",
-    () =>
-      Promise.all([
-        supabase
-          .from("invoices")
-          .select(INVOICE_LIST_COLUMNS)
-          .in("department_id", myDeptIds)
-          .order("created_at", { ascending: false }),
-        supabase.from("profiles").select("id, full_name, email"),
-      ]),
-  );
+  // The database searches, sorts and pages; names arrive with their invoice.
+  const sp = await searchParams;
+  const page = pageNumber(sp.page);
+  const sort = DEPT_SORTS.find((s) => s.value === sp.sort) ?? DEPT_SORTS[0];
+  const q = (sp.q ?? "").trim().slice(0, 200);
+  const href = (next: Search) => {
+    const usp = new URLSearchParams();
+    for (const [k, v] of Object.entries({ q: sp.q, sort: sp.sort, ...next })) if (v) usp.set(k, v);
+    return `/billing/department${usp.size ? `?${usp}` : ""}`;
+  };
 
-  const invoices = (invoiceRows ?? []) as Invoice[];
-  const nameById = new Map(
-    ((profs ?? []) as ProfileRow[]).map((p) => [p.id, p.full_name || p.email]),
+  let list = supabase
+    .from("invoices")
+    .select(`${INVOICE_LIST_COLUMNS}, creator:profiles!created_by(full_name, email)`, { count: "exact" })
+    .in("department_id", myDeptIds);
+  if (q) {
+    const any = [containsAny(["vendor_name", "invoice_number", "reason"], q)];
+    // An amount is matched whole, with or without separators.
+    const amount = q.replace(/[,\s₹]/g, "");
+    if (/^\d{1,12}(\.\d{1,2})?$/.test(amount)) any.push(`amount.eq.${amount}`);
+    const { data: named } = await supabase
+      .from("profiles")
+      .select("id")
+      .or(containsAny(["full_name", "email"], q))
+      .limit(100);
+    if (named?.length) any.push(`created_by.in.(${named.map((p) => p.id).join(",")})`);
+    list = list.or(any.join(","));
+  }
+  const { data, error, count } = await time("billing/department:list", () =>
+    list
+      .order(sort.column, { ascending: sort.ascending, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range((page - 1) * PER_PAGE, page * PER_PAGE - 1),
   );
+  if (error?.code === "PGRST103" && page > 1) redirect(href({}));
+
+  const invoices = (data ?? []) as unknown as Row[];
 
   // Signed URLs for payment proofs (private bucket, generated server-side).
   const admin = createAdminClient();
@@ -70,7 +100,7 @@ export default async function DepartmentInvoicesPage() {
   const rows: DeptInvoiceRow[] = invoices.map((i) => ({
     id: i.id,
     invoiceNumber: i.invoice_number,
-    employeeName: nameById.get(i.created_by) ?? "—",
+    employeeName: i.creator?.full_name || i.creator?.email || "—",
     vendorName: i.vendor_name,
     reason: i.reason,
     amount: Number(i.amount),
@@ -86,7 +116,14 @@ export default async function DepartmentInvoicesPage() {
         title="Department Invoices"
         description="Every invoice posted by your department — search, sort, and view payment proofs."
       />
-      <DeptInvoicesList invoices={rows} />
+      {error ? (
+        <p role="alert" className="rounded-2xl border bg-card p-6 text-sm">
+          The invoices could not be loaded. Refresh the page to try again.
+        </p>
+      ) : (
+        <DeptInvoicesList invoices={rows} sort={sort.value} sortHref={(value) => href({ sort: value })} searching={Boolean(q)} />
+      )}
+      <Pager page={page} perPage={PER_PAGE} total={count ?? 0} href={(n) => href({ page: n > 1 ? String(n) : undefined })} />
     </>
   );
 }

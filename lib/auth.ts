@@ -112,6 +112,7 @@ export interface UserAccess {
   isTeamLead: boolean;
   /** Add / remove employees, assign roles, clear invoices — admins + HR only. */
   canManageUsers: boolean;
+  canSetPasswords: boolean;
   canManageBilling: boolean;
   /**
    * Access to the Reporting module. Admins + HR see everyone; team leads see
@@ -132,8 +133,12 @@ export interface UserAccess {
   canSignInvoices: boolean;
 }
 
-/** The only account that may sign — see `canSignInvoices`. */
-export const SIGNER_EMAIL = "parth.filmart@gmail.com";
+/** Verify the session again immediately before sensitive actions. */
+export async function verifyOperator(id: string) {
+  const db = await createClient();
+  const { data, error } = await db.auth.getUser();
+  return !error && data.user?.id === id;
+}
 
 /**
  * Where an invoice's signature lives in the private `invoices` bucket. Derived
@@ -175,7 +180,8 @@ export const getUserAccess = cache(async (): Promise<UserAccess | null> => {
     canManageBilling: canManage,
     canViewReports: canManage || isTeamLead,
     canViewDeptInvoices: canManage || isTeamLead,
-    canSignInvoices: profile.email === SIGNER_EMAIL,
+    canSetPasswords: isAdmin && profile.id === process.env.PASSWORD_ADMIN_USER_ID,
+    canSignInvoices: canManage && profile.id === process.env.INVOICE_SIGNER_USER_ID,
   };
 });
 

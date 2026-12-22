@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireBillingManager, signaturePath } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -10,12 +11,19 @@ import { InvoiceSignaturePad } from "@/components/invoice-signature-pad";
 import { deptNoteColor, noteSwatch } from "@/lib/tasks";
 import { formatMoney, type CurrencyCode } from "@/lib/money";
 import { time } from "@/lib/perf";
+import { containsAny, pageNumber } from "@/lib/query";
+import { invoiceTotals } from "@/lib/invoice-totals";
+import { Pager } from "@/components/pager";
 import { dateFormat } from "@/lib/time";
-import { INVOICE_LIST_COLUMNS, type Invoice, type InvoiceStatus } from "@/lib/types";
+import { INVOICE_LIST_COLUMNS, type Invoice } from "@/lib/types";
 
 /** Departments carry a `slug` (it picks their note colour); categories don't. */
 type Named = { id: string; name: string; slug?: string };
-type Search = { status?: string; dept?: string; q?: string; sort?: string };
+type Search = { status?: string; dept?: string; q?: string; sort?: string; page?: string };
+type Person = { full_name: string | null; email: string } | null;
+type Row = Invoice & { creator: Person; clearer: Person };
+
+const PER_PAGE = 25;
 
 const STATUS_TABS: { value: string; label: string }[] = [
   { value: "", label: "All" },
@@ -43,7 +51,8 @@ function formatDate(iso: string | null): string {
 }
 
 function hrefWith(base: Search, overrides: Search): string {
-  const merged: Record<string, string | undefined> = { ...base, ...overrides };
+  // A changed filter starts again at the first page.
+  const merged: Record<string, string | undefined> = { ...base, page: undefined, ...overrides };
   const usp = new URLSearchParams();
   for (const [k, v] of Object.entries(merged)) if (v) usp.set(k, v);
   const s = usp.toString();
@@ -53,7 +62,8 @@ function hrefWith(base: Search, overrides: Search): string {
 /**
  * Clearing dashboard — admins and HR & Management only (enforced here and by
  * RLS). Department panels, status views, search, and sort. Managers upload the
- * signed copy and clear or reject.
+ * signed copy and clear or reject. The database filters, sorts and pages; only
+ * the invoices on screen are read and only their files are signed.
  */
 export default async function ClearingPage({
   searchParams,
@@ -67,21 +77,39 @@ export default async function ClearingPage({
     dept: sp.dept,
     q: sp.q,
     sort: sp.sort,
+    page: sp.page,
   };
+  const page = pageNumber(sp.page);
+  const [sortBy, direction] = (SORTS.find((s) => s.value === sp.sort) ?? SORTS[0]).value.split("_");
 
   const supabase = await createClient();
-  const [invoiceRes, deptRes, catRes] = await time("billing/clearing:list+depts+cats", () =>
+  let list = supabase
+    .from("invoices")
+    .select(
+      `${INVOICE_LIST_COLUMNS}, creator:profiles!created_by(full_name, email), clearer:profiles!cleared_by(full_name, email)`,
+      { count: "exact" },
+    );
+  if (current.dept) list = list.eq("department_id", current.dept);
+  if (current.status) list = list.eq("status", current.status);
+  const q = (current.q ?? "").trim().slice(0, 200);
+  if (q) list = list.or(containsAny(["vendor_name", "invoice_number", "reason"], q));
+
+  const [invoiceRes, totals, deptRes, catRes] = await time("billing/clearing:list+totals+depts+cats", () =>
     Promise.all([
-      supabase
-        .from("invoices")
-        .select(INVOICE_LIST_COLUMNS)
-        .order("created_at", { ascending: false }),
+      list
+        .order(sortBy === "amount" ? "amount" : "created_at", { ascending: direction === "asc" })
+        .order("id")
+        .range((page - 1) * PER_PAGE, page * PER_PAGE - 1),
+      invoiceTotals(supabase),
       supabase.from("departments").select("id, name, slug").order("name"),
       supabase.from("invoice_categories").select("id, name"),
     ]),
   );
+  // Past the last page (its invoices were cleared or deleted): back to the first.
+  if (invoiceRes.error?.code === "PGRST103" && page > 1) redirect(hrefWith(current, {}));
 
-  const all = (invoiceRes.data as Invoice[]) ?? [];
+  const invoices = (invoiceRes.data ?? []) as unknown as Row[];
+  const found = invoiceRes.count ?? invoices.length;
   const departments = (deptRes.data as Named[]) ?? [];
   const deptName = new Map(departments.map((d) => [d.id, d.name]));
   // The same department→colour map the board and Reports use, so a department
@@ -93,62 +121,28 @@ export default async function ClearingPage({
     ((catRes.data ?? []) as Named[]).map((c) => [c.id, c.name]),
   );
 
-  // Department panels: count + total across every status, computed before
-  // filtering so the numbers stay stable as you click around.
+  // Department panels and status tabs count every invoice, whatever is filtered,
+  // so the numbers stay stable as you click around.
   const deptStats = new Map<string, { count: number; total: number }>();
-  for (const inv of all) {
-    const s = deptStats.get(inv.department_id) ?? { count: 0, total: 0 };
-    s.count += 1;
-    s.total += Number(inv.amount) || 0;
-    deptStats.set(inv.department_id, s);
+  const statusTotal = new Map<string, number>();
+  for (const t of totals ?? []) {
+    const s = deptStats.get(t.department_id) ?? { count: 0, total: 0 };
+    s.count += t.invoices;
+    s.total += t.amount;
+    deptStats.set(t.department_id, s);
+    statusTotal.set(t.status, (statusTotal.get(t.status) ?? 0) + t.invoices);
   }
+  const allCount = totals ? [...statusTotal.values()].reduce((a, b) => a + b, 0) : null;
 
-  // Apply filters + sort.
-  const q = (current.q ?? "").toLowerCase();
-  let invoices = all.filter((inv) => {
-    if (current.dept && inv.department_id !== current.dept) return false;
-    if (current.status && inv.status !== current.status) return false;
-    if (q) {
-      const hay = `${inv.vendor_name ?? ""} ${inv.invoice_number} ${inv.reason ?? ""}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-  const sort = current.sort ?? "date_desc";
-  invoices = [...invoices].sort((a, b) => {
-    switch (sort) {
-      case "date_asc":
-        return a.created_at.localeCompare(b.created_at);
-      case "amount_desc":
-        return (Number(b.amount) || 0) - (Number(a.amount) || 0);
-      case "amount_asc":
-        return (Number(a.amount) || 0) - (Number(b.amount) || 0);
-      default:
-        return b.created_at.localeCompare(a.created_at);
-    }
-  });
-
-  // Resolve names + signed URLs (service-role: server-side, read-only). None of
-  // these four lookups depends on another, so they go out together — they
-  // used to run one after the other, four round trips on every filter click.
+  // Signed URLs (service-role: server-side, read-only), for this page only.
   const admin = createAdminClient();
-  const personIds = Array.from(
-    new Set(
-      invoices.flatMap((i) =>
-        [i.created_by, i.cleared_by].filter((x): x is string => Boolean(x)),
-      ),
-    ),
-  );
   const withFiles = invoices.filter((i) => i.file_path);
   // Payment proofs live in a separate private bucket — sign those too.
   const withProof = invoices.filter((i) => i.payment_proof_path);
-  const [profilesRes, fileSigned, proofSigned, sigSigned] = await time(
-    "billing/clearing:names+signed-urls",
+  const [fileSigned, proofSigned, sigSigned] = await time(
+    "billing/clearing:signed-urls",
     () =>
       Promise.all([
-        personIds.length
-          ? admin.from("profiles").select("id, full_name, email").in("id", personIds)
-          : { data: [] as { id: string; full_name: string | null; email: string }[] },
         // One batched call per bucket for every attached file instead of one
         // per invoice.
         withFiles.length
@@ -174,9 +168,6 @@ export default async function ClearingPage({
           : null,
       ]),
   );
-  const nameById = new Map(
-    (profilesRes.data ?? []).map((p) => [p.id, p.full_name || p.email]),
-  );
   const signedUrl = new Map<string, string>();
   fileSigned?.data?.forEach((s, idx) => {
     if (s.signedUrl) signedUrl.set(withFiles[idx].id, s.signedUrl);
@@ -190,8 +181,7 @@ export default async function ClearingPage({
     if (s.signedUrl) sigUrl.set(invoices[idx].id, s.signedUrl);
   });
 
-  const statusCount = (s: InvoiceStatus) => all.filter((i) => i.status === s).length;
-  const allCount = all.length;
+  const nameOf = (p: Person) => p?.full_name || p?.email || "—";
 
   return (
     <>
@@ -210,11 +200,12 @@ export default async function ClearingPage({
         >
           <p className="text-sm font-semibold">All departments</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            {allCount} {allCount === 1 ? "invoice" : "invoices"}
+            {allCount ?? "—"} {allCount === 1 ? "invoice" : "invoices"}
           </p>
         </Link>
         {departments.map((d) => {
           const stats = deptStats.get(d.id) ?? { count: 0, total: 0 };
+          const summary = totals ? `${stats.count} · ${formatMoney(stats.total, "INR")}` : "Totals unavailable";
           const active = current.dept === d.id;
           return (
             <Link
@@ -227,7 +218,7 @@ export default async function ClearingPage({
             >
               <p className="truncate text-sm font-semibold">{d.name}</p>
               <p className="mt-1 text-xs tabular-nums text-muted-foreground">
-                {stats.count} · {formatMoney(stats.total, "INR")}
+                {summary}
               </p>
             </Link>
           );
@@ -240,9 +231,7 @@ export default async function ClearingPage({
           {STATUS_TABS.map((tab) => {
             const active = (current.status ?? "") === tab.value;
             const count =
-              tab.value === ""
-                ? allCount
-                : statusCount(tab.value as InvoiceStatus);
+              tab.value === "" ? allCount : totals ? statusTotal.get(tab.value) ?? 0 : null;
             return (
               <Link
                 key={tab.value || "all"}
@@ -252,7 +241,7 @@ export default async function ClearingPage({
                 }`}
               >
                 {tab.label}
-                <span className="ml-1.5 text-xs opacity-70">{count}</span>
+                {count !== null && <span className="ml-1.5 text-xs opacity-70">{count}</span>}
               </Link>
             );
           })}
@@ -279,7 +268,11 @@ export default async function ClearingPage({
       </div>
 
       {/* List */}
-      {invoices.length === 0 ? (
+      {invoiceRes.error ? (
+        <p role="alert" className="mt-6 rounded-2xl border bg-card p-6 text-sm">
+          The invoices could not be loaded. Refresh the page to try again.
+        </p>
+      ) : invoices.length === 0 ? (
         <div className="mt-6 flex min-h-[200px] flex-col items-center justify-center rounded-2xl border border-dashed bg-muted/40 p-10 text-center">
           <h2 className="text-lg font-medium">No invoices match</h2>
           <p className="mt-2 max-w-md text-sm text-muted-foreground">
@@ -308,7 +301,7 @@ export default async function ClearingPage({
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       #{invoice.invoice_number} · Posted by{" "}
-                      {nameById.get(invoice.created_by) ?? "—"} ·{" "}
+                      {nameOf(invoice.creator)} ·{" "}
                       {deptName.get(invoice.department_id) ?? "—"}
                       {invoice.category_id &&
                         ` · ${catName.get(invoice.category_id) ?? ""}`}
@@ -334,7 +327,7 @@ export default async function ClearingPage({
                 {invoice.status !== "pending" && invoice.cleared_by && (
                   <p className="mt-1 text-xs text-muted-foreground">
                     {invoice.status === "cleared" ? "Cleared" : "Rejected"} by{" "}
-                    {nameById.get(invoice.cleared_by) ?? "—"} on{" "}
+                    {nameOf(invoice.clearer)} on{" "}
                     {formatDate(invoice.cleared_at)}
                   </p>
                 )}
@@ -392,6 +385,7 @@ export default async function ClearingPage({
           })}
         </ul>
       )}
+      <Pager page={page} perPage={PER_PAGE} total={found} href={(n) => hrefWith(current, { page: n > 1 ? String(n) : undefined })} />
     </>
   );
 }

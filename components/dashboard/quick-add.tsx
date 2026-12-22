@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
-import { PlusIcon } from "@/components/icons";
+import { CheckIcon, PlusIcon } from "@/components/icons";
 import { TaskDetailDialog } from "@/components/tasks/task-detail-dialog";
 import { createTask } from "@/app/(dashboard)/tasks/actions";
 import { createClient } from "@/lib/supabase/client";
@@ -28,7 +29,9 @@ import type { DeptRef, Person } from "@/components/tasks/types";
 export function QuickAdd({
   me,
   canAssignOthers,
+  compact = false,
 }: {
+  compact?: boolean;
   me: Person;
   canAssignOthers: boolean;
 }) {
@@ -68,30 +71,21 @@ export function QuickAdd({
     setError(null);
     const supabase = createClient();
 
-    const { data: mine } = await supabase
-      .from("profile_departments")
-      .select("department_id")
-      .eq("profile_id", me.id);
-    const deptIds = (mine ?? []).map((r) => r.department_id as string);
-
-    const { data: depts } = deptIds.length
-      ? await supabase
-          .from("departments")
-          .select("id, name, slug")
-          .in("id", deptIds)
-          .order("name")
-      : { data: [] };
-
-    // Who you may assign to is enforced in `createTask` regardless — this list
-    // only decides what is worth showing.
-    const { data: people } = canAssignOthers
-      ? await supabase
-          .from("profiles")
-          .select("id, full_name, email, note_color")
-          .is("deactivated_at", null)
-          .order("full_name", { nullsFirst: false })
-      : { data: null };
-
+    const [membership, roster] = await Promise.all([
+      supabase.from("profile_departments").select("departments(id,name,slug)").eq("profile_id", me.id),
+      canAssignOthers
+        ? supabase.from("profiles").select("id, full_name, email, note_color")
+          .is("deactivated_at", null).order("full_name", { nullsFirst: false })
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+    if (membership.error || roster.error) {
+      setOpening(false);
+      setError("Could not load the task form. Try again.");
+      return;
+    }
+    const depts = (membership.data ?? []).flatMap(row => row.departments ?? [])
+      .sort((a,b) => a.name.localeCompare(b.name));
+    const people = roster.data;
     setOptions({
       departments: (depts ?? []) as DeptRef[],
       assignable: people
@@ -124,7 +118,29 @@ export function QuickAdd({
 
   return (
     <>
-      <form onSubmit={submit}>
+      {compact ? (
+        <div className="flex flex-wrap items-center justify-end gap-2 text-[12.5px]">
+          {error && <span role="alert">{error}</span>}
+          <button
+            type="button"
+            className="inline-flex h-[34px] items-center gap-2 rounded-full border bg-card px-4 font-medium transition hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={openFull}
+            disabled={opening && !options}
+          >
+            <CheckIcon className="size-3.5" />
+            {opening && !options ? "Loading…" : "New task"}
+          </button>
+          <Link
+            className="inline-flex h-[34px] items-center gap-2 rounded-full bg-inv px-[18px] font-semibold text-on-inv transition hover:opacity-85 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            href="/billing/generate"
+            aria-label="Create an invoice"
+            title="Create an invoice"
+          >
+            <PlusIcon className="size-3.5" />
+            Create
+          </Link>
+        </div>
+      ) : <form onSubmit={submit}>
         <div className="flex items-center gap-2 px-4 py-3 transition-colors focus-within:bg-accent/60">
           <input
             value={title}
@@ -157,7 +173,7 @@ export function QuickAdd({
           </button>
         </div>
         {error && <p className="px-4 pb-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
-      </form>
+      </form>}
 
       {opening && options && (
         <TaskDetailDialog

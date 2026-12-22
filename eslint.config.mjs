@@ -16,6 +16,7 @@ const eslintConfig = defineConfig([
     // vendored as-is so it stays diffable against upstream; not part of the
     // app's own source or build.
     ".claude/skills/**",
+    ".agents/skills/**",
     // Vendored alongside the skills above, same reason.
     "scripts/design-audit.mjs",
   ]),

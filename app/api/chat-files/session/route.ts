@@ -22,6 +22,10 @@ export async function POST(request: NextRequest) {
   const check = checkFile({ name, size, type: typeof body?.mime === "string" ? body.mime : "" });
   if (!check.ok) return NextResponse.json({ error: check.error }, { status: 400 });
 
+  const origin = request.headers.get("origin");
+  if (!origin || origin !== request.nextUrl.origin) {
+    return NextResponse.json({ error: "Invalid upload origin." }, { status: 403 });
+  }
   const userId = await chatParticipant(conversationId);
   if (!userId) return NextResponse.json({ error: "You are not in this conversation." }, { status: 403 });
 
@@ -32,7 +36,7 @@ export async function POST(request: NextRequest) {
       size,
       conversationId,
       uploadedBy: userId,
-      origin: request.headers.get("origin") ?? request.nextUrl.origin,
+      origin,
     });
     return NextResponse.json({ uploadUrl });
   } catch {

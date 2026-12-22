@@ -1,8 +1,6 @@
-"use client";
-
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { InvoiceSearch } from "@/components/invoice-search";
 import { InvoiceStatusBadge } from "@/components/invoice-status-badge";
-import { SearchIcon } from "@/components/icons";
 import { formatMoney, type CurrencyCode } from "@/lib/money";
 import { dateFormat } from "@/lib/time";
 import type { InvoiceStatus } from "@/lib/types";
@@ -20,13 +18,12 @@ export interface DeptInvoiceRow {
   proofUrl: string | null;
 }
 
-type SortKey = "date" | "amount" | "status" | "employee";
-
-const SORTS: { value: SortKey; label: string }[] = [
-  { value: "date", label: "Date" },
-  { value: "amount", label: "Amount" },
-  { value: "status", label: "Status" },
-  { value: "employee", label: "Employee" },
+/** The sort links, and the column each one orders by. */
+export const DEPT_SORTS = [
+  { value: "date", label: "Date", column: "created_at", ascending: false },
+  { value: "amount", label: "Amount", column: "amount", ascending: false },
+  { value: "status", label: "Status", column: "status", ascending: true },
+  { value: "employee", label: "Employee", column: "creator(full_name)", ascending: true },
 ];
 
 function formatDate(iso: string): string {
@@ -37,57 +34,32 @@ function formatDate(iso: string): string {
 }
 
 /**
- * Read-only department invoice list for team leads (and managers): every
- * invoice posted by someone in the department, searchable by employee / amount /
- * details and sortable. Cleared invoices link to their payment proof.
+ * Read-only department invoice list for team leads (and managers): the invoices
+ * posted by someone in the department, one page at a time. Search and sort live
+ * in the address bar. Cleared invoices link to their payment proof.
  */
-export function DeptInvoicesList({ invoices }: { invoices: DeptInvoiceRow[] }) {
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<SortKey>("date");
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const rows = q
-      ? invoices.filter((i) =>
-          `${i.employeeName} ${i.amount} ${i.invoiceNumber} ${i.vendorName ?? ""} ${i.reason ?? ""}`
-            .toLowerCase()
-            .includes(q),
-        )
-      : invoices;
-
-    return [...rows].sort((a, b) => {
-      switch (sort) {
-        case "amount":
-          return b.amount - a.amount;
-        case "status":
-          return a.status.localeCompare(b.status);
-        case "employee":
-          return a.employeeName.localeCompare(b.employeeName);
-        default:
-          return Date.parse(b.createdAt) - Date.parse(a.createdAt);
-      }
-    });
-  }, [invoices, query, sort]);
-
+export function DeptInvoicesList({
+  invoices,
+  sort,
+  sortHref,
+  searching,
+}: {
+  invoices: DeptInvoiceRow[];
+  sort: string;
+  sortHref: (value: string) => string;
+  searching: boolean;
+}) {
   return (
     <div className="cal-sheet rounded-2xl border bg-card">
       <div className="flex flex-col gap-3 border-b px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative flex-1 sm:max-w-xs">
-          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search employee, amount, details…"
-            className="w-full rounded-xl border bg-background py-2 pl-9 pr-3 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ring"
-          />
-        </div>
+        <InvoiceSearch placeholder="Search employee, amount, details…" />
         <div className="flex flex-wrap items-center gap-1">
           <span className="mr-1 text-xs text-muted-foreground">Sort:</span>
-          {SORTS.map((s) => (
-            <button
+          {DEPT_SORTS.map((s) => (
+            <Link
               key={s.value}
-              type="button"
-              onClick={() => setSort(s.value)}
+              href={sortHref(s.value)}
+              aria-current={sort === s.value ? "true" : undefined}
               className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                 sort === s.value
                   ? "bg-primary text-primary-foreground"
@@ -95,13 +67,13 @@ export function DeptInvoicesList({ invoices }: { invoices: DeptInvoiceRow[] }) {
               }`}
             >
               {s.label}
-            </button>
+            </Link>
           ))}
         </div>
       </div>
 
       <ul className="divide-y">
-        {filtered.map((i) => (
+        {invoices.map((i) => (
           <li key={i.id} className="flex items-start justify-between gap-3 px-5 py-3.5">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -134,11 +106,9 @@ export function DeptInvoicesList({ invoices }: { invoices: DeptInvoiceRow[] }) {
             </div>
           </li>
         ))}
-        {filtered.length === 0 && (
+        {invoices.length === 0 && (
           <li className="px-5 py-10 text-center text-sm text-muted-foreground">
-            {invoices.length === 0
-              ? "No invoices posted in your department yet."
-              : "No invoices match your search."}
+            {searching ? "No invoices match your search." : "No invoices posted in your department yet."}
           </li>
         )}
       </ul>

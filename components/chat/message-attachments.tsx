@@ -7,33 +7,23 @@ import {
   humanFileSize,
   extOf,
   isDrivePath,
-  isLinkShared,
-  driveFileId,
-  driveLinks,
 } from "@/lib/chat-attachments";
 import { FileIcon, DownloadIcon } from "@/components/icons";
 import type { MessageAttachment } from "@/lib/types";
 
-type Urls = { view: string; download: string; thumb: string; preview?: string };
+type Urls = { view: string; download: string; thumb: string };
 
 /**
  * Where to show, open and download an attachment:
- *  - large Drive files: straight from Google by their secret link;
- *  - small Drive files: through /api/chat-files (membership checked each time);
+ *  - Drive files: through the portal with a fresh membership check on each request;
  *  - older files: a short-lived Supabase signed URL.
  * The download link always gives the original file, at full resolution.
  */
 function useFileUrls(supabase: SupabaseClient, att: MessageAttachment): Urls | null {
-  const id = driveFileId(att.path);
-  const direct: Urls | null =
-    id && isLinkShared(att)
-      ? { ...driveLinks(id), thumb: driveLinks(id).thumbnail }
-      : isDrivePath(att.path)
-        ? (() => {
-            const view = `/api/chat-files?path=${encodeURIComponent(att.path)}`;
-            return { view, download: `${view}&download=1`, thumb: view };
-          })()
-        : null;
+  const view = `/api/chat-files?path=${encodeURIComponent(att.path)}`;
+  const direct = isDrivePath(att.path)
+    ? { view, download: `${view}&download=1`, thumb: view }
+    : null;
 
   const [signed, setSigned] = useState<string | null>(null);
   useEffect(() => {
@@ -103,44 +93,12 @@ function ImageAttachment({ supabase, att }: { supabase: SupabaseClient; att: Mes
   );
 }
 
-/** Public, browser-safe Google API key (restricted to the Drive API and this
- *  site). With it, a link-shared video streams straight from the uploaded file,
- *  so it plays the moment the upload finishes instead of waiting for Google's
- *  player to finish "processing" (which can take many minutes). */
-const GOOGLE_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_API_KEY ?? "";
-
 function VideoAttachment({ supabase, att }: { supabase: SupabaseClient; att: MessageAttachment }) {
   const urls = useFileUrls(supabase, att);
-  const id = driveFileId(att.path);
-  // If the browser can't play the file directly (e.g. ProRes), fall back to
-  // Google's player, which converts it once processing is done.
-  const [direct, setDirect] = useState(Boolean(GOOGLE_API_KEY));
-  const stream =
-    id && urls?.preview && GOOGLE_API_KEY
-      ? `https://www.googleapis.com/drive/v3/files/${id}?alt=media&key=${encodeURIComponent(GOOGLE_API_KEY)}`
-      : null;
   return (
     <div className="w-80 max-w-[78vw] overflow-hidden rounded-xl border bg-card shadow-sm">
-      {stream && direct ? (
-        <video
-          src={stream}
-          controls
-          preload="metadata"
-          playsInline
-          onError={() => setDirect(false)}
-          className="aspect-video w-full bg-black"
-        />
-      ) : urls?.preview ? (
-        <iframe
-          src={urls.preview}
-          title={att.name}
-          allow="autoplay; fullscreen"
-          allowFullScreen
-          loading="lazy"
-          className="aspect-video w-full bg-black"
-        />
-      ) : urls ? (
-        <video src={urls.view} controls preload="metadata" playsInline className="aspect-video w-full bg-black" />
+      {urls ? (
+        <video src={urls.view} controls preload="none" playsInline className="aspect-video w-full bg-black" />
       ) : (
         <div className="flex aspect-video w-full items-center justify-center text-xs text-muted-foreground">Loading…</div>
       )}

@@ -1,6 +1,8 @@
+import { authorizedCron } from "@/lib/cron-auth";
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { notifyUsers } from "@/lib/notifications";
+import { sendNotificationBatch } from "@/lib/notifications";
+import { fetchAll } from "@/lib/query";
 import { localDateISO } from "@/lib/time";
 
 /**
@@ -16,9 +18,7 @@ import { localDateISO } from "@/lib/time";
  * that's what's checked here, so this endpoint can't be triggered externally.
  */
 export async function GET(request: NextRequest) {
-  const expected = process.env.CRON_SECRET;
-  const authHeader = request.headers.get("authorization");
-  if (!expected || authHeader !== `Bearer ${expected}`) {
+  if (!authorizedCron(request.headers.get("authorization"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -30,48 +30,40 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ notified: 0, skipped: "sunday" });
   }
 
-  const [{ data: profiles }, { data: submitted }] = await Promise.all([
+  const [{ data: profiles, error: profileError }, { data: submitted, error: reportError }] = await Promise.all([
     // Owner-level accounts neither file an EOD nor clock in (same policy as
     // /tasks/reports and the dashboard), so never nag them for one.
-    admin.from("profiles").select("id").is("deactivated_at", null).neq("role", "admin"),
-    admin.from("eod_reports").select("employee_id").eq("report_date", today),
+    fetchAll<{ id: string }>((from, to) =>
+      admin.from("profiles").select("id").is("deactivated_at", null).neq("role", "admin").order("id").range(from, to)),
+    fetchAll<{ employee_id: string }>((from, to) =>
+      admin.from("eod_reports").select("employee_id").eq("report_date", today).order("employee_id").range(from, to)),
   ]);
 
-  const submittedIds = new Set((submitted ?? []).map((r) => r.employee_id as string));
+  if (profileError || reportError) return NextResponse.json({ error: "Reminder lookup failed" }, { status: 503 });
+
+  const submittedIds = new Set((submitted ?? []).map((r) => r.employee_id));
   const pending = (profiles ?? [])
-    .map((p) => p.id as string)
+    .map((p) => p.id)
     .filter((id) => !submittedIds.has(id));
 
   if (pending.length === 0) {
     return NextResponse.json({ notified: 0 });
   }
 
-  // Guard against a duplicate invocation (a Vercel retry, a manual re-run)
-  // re-spamming the same people — skip anyone already reminded very recently.
-  const since = new Date(Date.now() - 20 * 60 * 60 * 1000).toISOString();
-  const { data: recentReminders } = await admin
-    .from("notifications")
-    .select("recipient_id")
-    .eq("type", "eod_reminder")
-    .in("recipient_id", pending)
-    .gte("created_at", since);
-  const alreadyReminded = new Set(
-    (recentReminders ?? []).map((r) => r.recipient_id as string),
-  );
-  const toNotify = pending.filter((id) => !alreadyReminded.has(id));
-
-  await notifyUsers(
-    toNotify.map((recipientId) => ({
+  // One reminder per person per day, however often this runs (dedupe key).
+  const sent = await sendNotificationBatch(
+    pending.map((recipientId) => ({
       recipientId,
       type: "eod_reminder" as const,
       title: "You haven't submitted your EOD yet",
       body: "Submit within 30 minutes or your attendance for today will be marked incomplete.",
       link: "/tasks/reports",
+      dedupeKey: `eod-reminder:${today}`,
     })),
   );
 
+  if (!sent) return NextResponse.json({ error: "Reminder delivery failed" }, { status: 503 });
   return NextResponse.json({
-    notified: toNotify.length,
-    pending: pending.length,
+    notified: pending.length,
   });
 }

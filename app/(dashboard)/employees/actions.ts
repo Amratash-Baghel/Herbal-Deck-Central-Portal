@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireUserManager } from "@/lib/auth";
+import { requireUserManager, verifyOperator } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { NOTE_COLOR_KEYS } from "@/lib/tasks";
 import type { Role } from "@/lib/types";
@@ -261,22 +261,14 @@ export async function reactivateEmployee(formData: FormData): Promise<void> {
   revalidatePath("/employees");
 }
 
-/** The only account allowed to set other people's passwords (temporary, while
- *  self-service password change is being fixed). */
-const PASSWORD_ADMIN_EMAIL = "ceo@herbaldeck.com";
-
-/**
- * Server Action: set another employee's password. Restricted to the
- * ceo@herbaldeck.com account — checked here on the server from the verified
- * session, never trusted from the client.
- */
+/** Scoped to the configured administrator and checked again on the server. */
 export async function setEmployeePassword(
   userId: string,
   password: string,
 ): Promise<MutationState> {
   const access = await requireUserManager();
-  if (access.profile.email?.toLowerCase() !== PASSWORD_ADMIN_EMAIL) {
-    return { error: "Only the CEO account can set passwords.", success: null };
+  if (!access.canSetPasswords || !(await verifyOperator(access.profile.id))) {
+    return { error: "Only the designated administrator can set passwords.", success: null };
   }
   if (!userId) return { error: "Missing employee.", success: null };
   if (password.length < 8) {
@@ -285,6 +277,6 @@ export async function setEmployeePassword(
 
   const admin = createAdminClient();
   const { error } = await admin.auth.admin.updateUserById(userId, { password });
-  if (error) return { error: error.message, success: null };
+  if (error) return { error: "Password update failed.", success: null };
   return { error: null, success: "Password updated." };
 }

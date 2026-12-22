@@ -22,11 +22,13 @@ export function MessageActionPopover({ children, onClose, label = "Message actio
         return;
       }
       const bounds = dialog.getBoundingClientRect();
+      // Rects are in screen pixels, but lengths set on the dialog are scaled by the frame's zoom.
+      const zoom = dialog.currentCSSZoom || 1;
       const below = (rect?.bottom || 12) + 6;
       const above = (rect?.top || 0) - bounds.height - 6;
       // Prefer below the trigger; flip above when it would overflow and there's room.
       const top = below + bounds.height + 12 <= window.innerHeight ? below : above >= 12 ? above : Math.max(12, window.innerHeight - bounds.height - 12);
-      Object.assign(dialog.style, { left: `${Math.max(12, Math.min(rect?.left || 12, window.innerWidth - bounds.width - 12))}px`, right: "auto", bottom: "auto", top: `${top}px` });
+      Object.assign(dialog.style, { left: `${Math.max(12, Math.min(rect?.left || 12, window.innerWidth - bounds.width - 12)) / zoom}px`, right: "auto", bottom: "auto", top: `${top / zoom}px` });
     };
     place();
     const observer = new ResizeObserver(place);

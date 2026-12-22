@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { PageHeader } from "@/components/page-header";
 
 /**
  * The instant placeholder for the portal's heavier pages (My Board, Billing →
@@ -26,9 +27,12 @@ export function RouteSkeleton() {
   const pathname = usePathname();
   if (pathname.startsWith("/chat")) {
     return (
-      <div className="route-skeleton flex flex-1 flex-col" aria-busy="true" aria-label="Loading">
-        <ChatSkeleton />
-      </div>
+      <>
+        <PageHeader title="Chat" />
+        <div className="route-skeleton" aria-busy="true" aria-label="Loading">
+          <ChatSkeleton />
+        </div>
+      </>
     );
   }
   return (
@@ -89,8 +93,7 @@ function BoardSkeleton() {
 /** Chat: the conversation list beside an empty thread, filling the frame. */
 function ChatSkeleton() {
   return (
-    <div className="flex min-h-[70vh] flex-1 flex-col" aria-hidden="true">
-      <Bar className="mb-4 h-7 w-40 rounded-lg" />
+    <div className="flex flex-1 flex-col" aria-hidden="true">
       <div className="grid flex-1 grid-cols-1 gap-4 md:grid-cols-[minmax(240px,320px)_1fr]">
         <div className="space-y-3 rounded-2xl border bg-card p-4">
           <Bar className="h-9 rounded-xl" />

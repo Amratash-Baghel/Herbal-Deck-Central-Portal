@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { getProfile } from "@/lib/auth";
 
 /**
  * GIF search, proxied.
@@ -12,10 +12,7 @@ import { createClient } from "@/lib/supabase/server";
  * under the 3 MB attachment ceiling a picked GIF has to pass on send.
  */
 export async function GET(request: NextRequest) {
-  const supabase = await createClient();
-  // Verified locally (see lib/auth.ts) — this runs on every search keystroke batch.
-  const { data } = await supabase.auth.getClaims();
-  if (!data?.claims) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await getProfile())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const key = process.env.GIPHY_KEY;
   if (!key) return NextResponse.json({ error: "GIF search is not configured." }, { status: 503 });

@@ -6,10 +6,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { navItems } from "@/lib/navigation";
 import { Logo } from "@/components/logo";
 import { Avatar } from "@/components/avatar";
+import { useShellStats } from "@/components/shell-stats";
+import { previewText } from "@/components/chat/chat-model";
+import { useNotifications } from "@/components/notifications/notifications-provider";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { ChatIcon, LogoutIcon, SendIcon } from "@/components/icons";
 import { NavPending } from "@/components/nav-pending";
-import { movePill, playExit, reduced, routeDir } from "@/lib/motion";
+import { leave, movePill, reduced, stay } from "@/lib/motion";
 import type { Profile } from "@/lib/types";
 
 const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
@@ -19,25 +22,27 @@ const isActive = (pathname: string, href: string) => pathname === href || pathna
  * and the profile / log out footer. Which items show is unchanged — the
  * permission flags come from the dashboard layout exactly as before.
  *
- * A sidebar click plays the exit animation (0.18s) and then navigates; the
- * enter plays in DashboardMain when the new route commits. Modified clicks, a
+ * A sidebar click requests the page immediately and plays the exit meanwhile;
+ * the enter plays in DashboardMain when the new route commits. Modified clicks, a
  * reduced-motion preference and the current route fall back to a plain <Link>.
- * `counts` is a per-href badge map (the design shows open Tasks); the layout
- * doesn't load one yet, so no badges render.
+ * The open-task badge and the chat preview come from ShellStatsProvider.
  */
 export function Sidebar({
   profile,
   canManageUsers,
   canViewReports,
-  counts = {},
 }: {
   profile: Profile;
   canManageUsers: boolean;
   canViewReports: boolean;
-  counts?: Record<string, number>;
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { notifications } = useNotifications();
+  const { stats } = useShellStats();
+  const chats = notifications.filter(n=>!n.read_at && (n.type==="message" || n.type==="mention"));
+  // Newest at the bottom, the way a thread reads.
+  const recent = [...(stats?.chats ?? [])].reverse();
   const [open, setOpen] = useState(false);
   const [, startTransition] = useTransition();
   // The destination of a sidebar click, until the route has committed: the pill
@@ -46,6 +51,8 @@ export function Sidebar({
   const navRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
   const placed = useRef(false);
+  const keyRef = useRef<string | null>(null);
+  const targetTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const visibleItems = navItems.filter((item) => {
     if (item.managerOnly && !canManageUsers) return false;
@@ -59,38 +66,48 @@ export function Sidebar({
   useLayoutEffect(() => {
     const nav = navRef.current;
     const pill = pillRef.current;
+    keyRef.current = key;
     if (!nav || !pill) return;
     movePill(nav, pill, key, placed.current);
     placed.current = true;
     nav.setAttribute("data-pill-ready", "");
-  }, [key]);
+  }, [key, open]);
 
   // Keep the pill on its row when the font loads or the window (and so the layout) changes.
   useEffect(() => {
     const snap = () => {
-      if (navRef.current && pillRef.current) movePill(navRef.current, pillRef.current, key, false);
+      if (navRef.current && pillRef.current) movePill(navRef.current, pillRef.current, keyRef.current, false);
     };
     window.addEventListener("resize", snap);
     document.fonts?.ready.then(snap);
     return () => window.removeEventListener("resize", snap);
-  }, [key]);
+  }, []);
 
   function onNavClick(e: MouseEvent<HTMLAnchorElement>, href: string) {
     setOpen(false);
     const plain = e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
     const main = document.getElementById("s23-main");
-    if (!plain || e.defaultPrevented || reduced() || !main || href === pathname) return;
+    if (!plain || e.defaultPrevented || reduced() || !main) return;
+    clearTimeout(targetTimer.current);
+    if (href === pathname) {
+      stay();
+      setTarget(null);
+      return;
+    }
     e.preventDefault();
     setTarget({ href, from: pathname });
-    setTimeout(() => setTarget(null), 5000);
-    playExit(main, routeDir(pathname, href));
-    setTimeout(() => startTransition(() => router.push(href)), 180);
+    targetTimer.current = setTimeout(() => setTarget(null), 5000);
+    // The exit plays while the next page is already being fetched.
+    startTransition(() => {
+      leave(main, pathname, href);
+      router.push(href);
+    });
   }
 
   const profileActive = isActive(pathname, "/profile");
 
   return (
-    <aside className="s23-side box-border flex w-full flex-col gap-1 rounded-[30px] border bg-sidebar px-3.5 pb-4 pt-5 md:w-[232px] md:flex-none lg:min-h-[790px]">
+    <aside className="s23-side box-border flex w-full flex-col gap-1 rounded-[30px] border bg-sidebar px-3.5 pb-4 pt-[22px] md:w-[232px] md:flex-none lg:min-h-[790px]">
       {/* Brand + (phones) the controls that live in the toolbar on desktop */}
       <div className="flex items-center justify-between px-2 pb-3 md:pb-4">
         <Logo width={156} />
@@ -118,7 +135,7 @@ export function Sidebar({
           />
           {visibleItems.map((item) => {
             const Icon = item.icon;
-            const count = counts[item.href];
+            const count = item.href === "/tasks" ? stats?.openTasks : null;
             return (
               <Link
                 key={item.href}
@@ -127,12 +144,16 @@ export function Sidebar({
                 data-active={key === item.href}
                 onClick={(e) => onNavClick(e, item.href)}
                 aria-current={isActive(pathname, item.href) ? "page" : undefined}
-                className="s23-nav-item relative z-[1] flex min-h-11 w-full items-center gap-2.5 rounded-full px-3.5 py-2.5 text-[13.5px] text-muted2 transition-colors hover:bg-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[active=true]:hover:bg-transparent"
+                className="s23-nav-item relative z-[1] flex min-h-11 w-full items-center gap-3 rounded-full px-4 py-2.5 text-[13.5px] text-muted2 transition-colors hover:bg-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[active=true]:hover:bg-transparent"
               >
                 <Icon className="h-[18px] w-[18px] shrink-0" />
-                {item.label}
+                {item.href === "/employees" ? "Employees" : item.label}
                 {count ? (
-                  <span className="ml-auto rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-white">{count}</span>
+                  <span className="ml-auto rounded-full bg-brand px-2 py-0.5 text-[12.5px] font-semibold leading-tight text-white">
+                    <span className="sr-only">, </span>
+                    {count}
+                    <span className="sr-only"> open</span>
+                  </span>
                 ) : null}
                 <NavPending pending={target?.href === item.href && target.from === pathname} />
               </Link>
@@ -150,8 +171,34 @@ export function Sidebar({
           <span className="flex items-center gap-2 text-[15px] font-semibold">
             <ChatIcon className="h-[15px] w-[15px]" />
             Chat
+            {chats.length > 0 && <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[12.5px] text-white">
+                {chats.length}
+              </span>}
           </span>
-          <span className="-mt-1.5 text-xs text-muted-foreground">Direct messages and team groups</span>
+          <span className="-mt-1.5 text-[12.5px] text-muted-foreground">
+            {chats.length ? `${chats.length} unread` : recent.length ? "Recent messages" : "Direct messages and team groups"}
+          </span>
+          {recent.map((c) =>
+            c.mine ? (
+              <span key={c.id} title={`You to ${c.name}`} className="flex justify-end">
+                <span className="line-clamp-2 min-w-0 break-words rounded-[12px_12px_4px_12px] bg-brand px-2.5 py-[7px] text-[12.5px] leading-[1.35] text-white">
+                  {previewText(c.text)}
+                </span>
+              </span>
+            ) : (
+              <span key={c.id} title={c.name} className="flex items-end gap-1.5">
+                <Avatar
+                  name={c.name}
+                  path={c.avatar}
+                  className="size-7 shrink-0 rounded-full"
+                  fallbackClassName="bg-inv text-xs font-bold text-on-inv"
+                />
+                <span className="line-clamp-2 min-w-0 break-words rounded-[12px_12px_12px_4px] bg-card px-2.5 py-[7px] text-[12.5px] leading-[1.35]">
+                  {previewText(c.text)}
+                </span>
+              </span>
+            ),
+          )}
           <span className="flex items-center gap-1.5 rounded-full bg-card py-1 pl-3 pr-1 text-sm text-muted-foreground">
             <span className="min-w-0 flex-1 truncate">Message…</span>
             <span className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-full bg-inv text-on-inv">

@@ -24,6 +24,7 @@ import {
   setSoundMuted,
   soundMuted,
 } from "@/lib/notification-sound";
+import { conversationOf, mergeNotifications } from "@/lib/notification-merge";
 import type { Notification } from "@/lib/types";
 
 interface NotificationsContextValue {
@@ -52,12 +53,6 @@ interface NotificationsContextValue {
 
 const NotificationsContext = createContext<NotificationsContextValue | null>(null);
 
-/** Read the conversation id a notification points at, if any. */
-function conversationOf(n: Notification): string | null {
-  const id = n.data?.["conversationId"];
-  return typeof id === "string" ? id : null;
-}
-
 /**
  * Fire a Supabase query builder and forget it. Builders are lazy — the request
  * is only sent when the thenable is subscribed — so we must call `.then()`;
@@ -83,11 +78,15 @@ export function NotificationsProvider({
   children,
 }: {
   userId: string;
-  initial: Notification[];
+  /** The most recent rows, streamed after the shell. */
+  initial: Promise<Notification[]>;
   children: React.ReactNode;
 }) {
   const [supabase] = useState(() => createClient());
-  const [notifications, setNotifications] = useState<Notification[]>(initial);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  /** What was marked read before the first rows arrived. */
+  const readEarly = useRef<((n: Notification) => boolean)[]>([]);
+  const loaded = useRef(false);
   const [toasts, setToasts] = useState<Notification[]>([]);
   const activeConvRef = useRef<string | null>(null);
   const router = useRouter();
@@ -109,6 +108,25 @@ export function NotificationsProvider({
   useEffect(() => {
     routerRef.current = router;
   }, [router]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void initial.then((rows) => {
+      if (cancelled) return;
+      const early = readEarly.current;
+      loaded.current = true;
+      const now = new Date().toISOString();
+      setNotifications((prev) =>
+        mergeNotifications(
+          prev,
+          rows.map((n) => (!n.read_at && early.some((was) => was(n)) ? { ...n, read_at: now } : n)),
+        ),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initial]);
 
   const enableDesktopNotifications = useCallback(() => {
     void requestDesktopPermission().then(setPermission);
@@ -160,6 +178,7 @@ export function NotificationsProvider({
 
   const markAllRead = useCallback(() => {
     const now = new Date().toISOString();
+    if (!loaded.current) readEarly.current.push((n) => n.created_at <= now);
     setNotifications((prev) =>
       prev.map((n) => (n.read_at ? n : { ...n, read_at: now })),
     );
@@ -174,6 +193,7 @@ export function NotificationsProvider({
 
   const markConversationRead = useCallback(
     (conversationId: string) => {
+      if (!loaded.current) readEarly.current.push((n) => conversationOf(n) === conversationId);
       setNotifications((prev) => {
         const now = new Date().toISOString();
         let changed = false;

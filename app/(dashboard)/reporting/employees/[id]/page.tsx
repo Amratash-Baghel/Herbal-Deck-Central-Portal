@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getUserAccess } from "@/lib/auth";
+import { requireReportViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/page-header";
 import { EodReportCard } from "@/components/reporting/eod-report-card";
@@ -150,8 +150,8 @@ export default async function EmployeeReviewPage({
   );
 
   // Team leads may only review employees in their own department(s).
-  const access = await getUserAccess();
-  if (access && !access.canManageUsers) {
+  const access = await requireReportViewer();
+  if (!access.canManageUsers) {
     const mine = new Set(access.departmentIds);
     if (!targetDeptIds.some((d) => mine.has(d))) notFound();
   }
@@ -310,7 +310,7 @@ export default async function EmployeeReviewPage({
                       </td>
                       <td className="px-3 py-2.5 tabular-nums text-muted-foreground">
                         {formatClockTZ(left)}
-                        {a.incomplete ? (
+                        {a.incomplete && noEod ? (
                           <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
                             Incomplete
                           </span>

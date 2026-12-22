@@ -4,7 +4,8 @@ import type { ConversationType } from "@/lib/types";
 export interface DirectoryEntry {
   id: string;
   name: string;
-  email: string;
+  /** Only where a picker shows it; the live chat never loads it. */
+  email?: string;
   /** False for soft-removed employees — shown for history, not pickable. */
   active: boolean;
   avatarPath?: string | null;

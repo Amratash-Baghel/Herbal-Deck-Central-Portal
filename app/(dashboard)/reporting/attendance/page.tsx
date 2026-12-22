@@ -1,4 +1,4 @@
-import { getUserAccess } from "@/lib/auth";
+import { requireReportViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -16,9 +16,9 @@ type ProfileRow = { id: string; full_name: string | null; email: string };
  * page instead (this tab lives under Reporting, which they don't access).
  */
 export default async function AttendancePage() {
-  const access = await getUserAccess();
+  const access = await requireReportViewer();
   const scopeDeptIds =
-    access && !access.canManageUsers ? new Set(access.departmentIds) : null;
+    !access.canManageUsers ? new Set(access.departmentIds) : null;
   const supabase = await createClient();
 
   const [{ data: profs }, { data: depts }, { data: membs }] = await Promise.all([
@@ -62,7 +62,7 @@ export default async function AttendancePage() {
       <AttendanceView
         people={people}
         departments={departments}
-        selfId={access?.profile.id ?? ""}
+        selfId={access.profile.id}
         canPickOthers
         todayISO={localDateISO()}
       />

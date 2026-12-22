@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { EOD_NOTE_LIMIT } from "@/lib/eod";
 import { saveEodNote } from "@/app/(dashboard)/tasks/actions";
 
 /**
@@ -23,10 +24,16 @@ export function EodNoteForm({
     if (busy) return;
     setBusy(true);
     setError(null);
-    const res = await saveEodNote(note);
-    setBusy(false);
-    if (res.ok) setSaved(true);
-    else setError(res.error ?? "Could not save your report.");
+    setSaved(false);
+    try {
+      const res = await saveEodNote(note);
+      if (res.ok) setSaved(true);
+      else setError(res.error ?? "Could not save your report.");
+    } catch {
+      setError("Could not confirm your report. Please try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -37,6 +44,8 @@ export function EodNoteForm({
       <textarea
         id="eod-note"
         value={note}
+        maxLength={EOD_NOTE_LIMIT}
+        readOnly={busy}
         onChange={(e) => {
           setNote(e.target.value);
           setSaved(false);
@@ -56,7 +65,7 @@ export function EodNoteForm({
         {saved && !busy && (
           <span className="text-sm text-primary">Saved for today.</span>
         )}
-        {error && <span className="text-sm text-red-600 dark:text-red-400">{error}</span>}
+        {error && <span role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</span>}
       </div>
     </div>
   );

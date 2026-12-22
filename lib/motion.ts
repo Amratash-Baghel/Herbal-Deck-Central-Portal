@@ -67,7 +67,13 @@ function run(els: Element[], from: Keyframe, to: Keyframe, o: Opts): Animation[]
 const played = new WeakSet<Element>();
 const fresh = <T extends Element>(els: T[]) => els.filter((e) => !played.has(e) && played.add(e));
 const q = (root: ParentNode, sel: string) => Array.from(root.querySelectorAll<HTMLElement>(sel));
-const CARD = '[data-m="card"],[data-m="kpi"]';
+/** The panels that rise in: marked ones, and every page's own top-level card (the design matches its cards the same way). */
+const PANEL = '[data-m="card"],.bg-card.border:is(.rounded-2xl,.rounded-3xl),.cp-list,.cp-thread';
+const CARD = `${PANEL},[data-m="kpi"]`;
+const LOADING = ".route-skeleton";
+
+/** The design's stagger, but a long list never holds its last item back over 0.4s. */
+const spread = (count: number, step: number) => Math.min(step, 0.4 / Math.max(1, count));
 
 /** The page's own blocks: main's children except the toolbar and the title block. */
 function viewEls(main: HTMLElement) {
@@ -76,18 +82,33 @@ function viewEls(main: HTMLElement) {
   ) as HTMLElement[];
 }
 
+const inView = (e: Element) => {
+  const r = e.getBoundingClientRect();
+  return r.height > 0 && r.bottom > 0 && r.top < innerHeight;
+};
+let risen: string | null = null;
+
 /** Everything inside `root` that opted in and hasn't played yet. Safe to call repeatedly. */
 export function playContent(root: HTMLElement) {
   if (reduced()) return;
+  fresh(q(root, "[data-split]")).forEach((h) => {
+    // A page's title that already rose with its loading placeholder stays put.
+    const text = h.getAttribute("aria-label") ?? "";
+    if (h.tagName === "H1" && text === risen) return;
+    if (h.tagName === "H1") risen = text;
+    run(q(h, "[data-ch]"), { transform: "translateY(115%) rotate(6deg)" }, { transform: "none" }, { d: 0.85, e: ease("p4"), s: 0.022 });
+  });
+  run(fresh(q(root, '[data-m="sub"]')), { opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }, { d: 0.55, e: ease("sine"), delay: 0.2 });
   const id = "none";
   const cards = fresh(
-    q(root, '[data-m="card"]').filter((e) => !(e.parentElement?.closest(CARD) && root.contains(e.parentElement.closest(CARD)))),
+    q(root, PANEL).filter((e) => !e.parentElement?.closest(`${CARD},${LOADING}`) && inView(e)),
   );
-  run(cards, { opacity: 0, transform: "translateY(18px) scale(.988)" }, { opacity: 1, transform: id }, { d: 0.75, e: ease("expo"), s: 0.05 });
+  run(cards, { opacity: 0, transform: "translateY(18px) scale(.988)" }, { opacity: 1, transform: id }, { d: 0.75, e: ease("expo"), s: spread(cards.length, 0.05) });
   fresh(q(root, '[data-m="kpi"]')).forEach((k, i) =>
     run([k], { opacity: 0, transform: `translateY(30px) rotate(${i % 2 ? 1.6 : -1.6}deg)` }, { opacity: 1, transform: id }, { d: 0.85, e: ease("expo"), delay: 0.22 + i * 0.07 }),
   );
-  run(fresh(q(root, '[data-m="row"]')), { opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: id }, { d: 0.55, e: ease("sine"), delay: 0.22, s: 0.035 });
+  const rows = fresh(q(root, '[data-m="row"]'));
+  run(rows, { opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: id }, { d: 0.55, e: ease("sine"), delay: 0.22, s: spread(rows.length, 0.035) });
   fresh(q(root, '[data-m="bar"]')).forEach((b, i) => {
     b.style.transformOrigin = "left";
     run([b], { transform: "scaleX(0)" }, { transform: "scaleX(1)" }, { d: 0.95, e: ease("expo"), delay: 0.25 + i * 0.04 });
@@ -121,40 +142,60 @@ function countUp(el: HTMLElement) {
   requestAnimationFrame(tick);
 }
 
-/** Route enter: view slides in, title characters rise, subtitle fades, then the content. */
-export function playEnter(main: HTMLElement, dir: number) {
-  if (reduced()) return;
-  run(viewEls(main), { transform: `translateX(${dir * 26}px)` }, { transform: "none" }, { d: 0.7, e: ease("expo") });
-  q(main, "[data-split]").forEach((h) =>
-    run(q(h, "[data-ch]"), { transform: "translateY(115%) rotate(6deg)" }, { transform: "none" }, { d: 0.85, e: ease("p4"), s: 0.022 }),
-  );
-  run(q(main, '[data-m="sub"]'), { opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }, { d: 0.55, e: ease("sine"), delay: 0.2 });
+/** Anything of the view that has just mounted slides in, its panels, rows and numbers follow. */
+function playMounted(main: HTMLElement, dir: number) {
+  run(fresh(viewEls(main)), { transform: `translateX(${dir * 26}px)` }, { transform: "none" }, { d: 0.7, e: ease("expo") });
   playContent(main);
 }
 
 let outs: Animation[] = [];
-export function cancelExit() {
+let hold: ((until: Promise<unknown>) => void) | null = null;
+/** DashboardMain hands over the setter that keeps the old page up until a promise settles. */
+export const onHold = (set: typeof hold) => {
+  hold = set;
+};
+
+/** Pages whose loading placeholder is prefetched, so something is always ready to follow the exit. */
+const INSTANT = /^\/(dashboard|tasks|chat|employees|reporting)$/;
+
+/**
+ * Route exit (0.18s, the design's): panels drop and fade, the view nudges away,
+ * the title fades. Call it inside the navigation's transition: the next page is
+ * fetched and rendered meanwhile, and only its appearance waits for the exit.
+ * A page with no placeholder dims the old one instead of clearing it, so a slow
+ * answer never leaves the frame empty.
+ */
+export function leave(main: HTMLElement, from: string, to: string) {
+  if (reduced() || !hold) return;
   outs.forEach((a) => a.cancel());
-  outs = [];
+  const gone = INSTANT.test(to) ? 0 : 0.35;
+  const dir = routeDir(from, to);
+  const cs = q(main, CARD).filter((e) => !e.parentElement?.closest(CARD) && inView(e));
+  const amt = Math.min(0.06, 0.008 * Math.max(0, cs.length - 1));
+  const mine = [
+    ...run(cs, { opacity: 1, transform: "none" }, { opacity: gone, transform: "translateY(8px) scale(.985)" }, { d: 0.18 - amt, e: ease("p2in"), s: cs.length > 1 ? amt / (cs.length - 1) : 0, fill: "forwards" }),
+    ...run(viewEls(main), { transform: "none" }, { transform: `translateX(${-dir * 16}px)` }, { d: 0.18, e: ease("p2in"), fill: "forwards" }),
+    ...run(q(main, ".s23-ph"), { opacity: 1, transform: "none" }, { opacity: gone, transform: "translateY(-6px)" }, { d: 0.144, e: ease("p1in"), fill: "forwards" }),
+  ];
+  outs = mine;
+  // The placeholder wasn't ready after all: show the old page dimmed, not an empty frame.
+  if (!gone) {
+    setTimeout(() => {
+      if (outs !== mine) return;
+      outs = [...mine, ...run([...cs, ...q(main, ".s23-ph")], { opacity: 0 }, { opacity: 0.35 }, { d: 0.2, e: ease("p3"), fill: "forwards" })];
+    }, 320);
+  }
+  hold(Promise.allSettled(mine.map((a) => a.finished)));
+  // A navigation that stalls or fails gives the page back.
+  setTimeout(() => {
+    if (outs.some((a) => mine.includes(a))) stay();
+  }, 4000);
 }
 
-/** Route exit (0.18s): cards fade/drop, view nudges away, title block fades. Held until the route commits. */
-export function playExit(main: HTMLElement, dir: number) {
-  if (reduced()) return;
-  cancelExit();
-  const vh = innerHeight;
-  const cs = q(main, CARD).filter((e) => {
-    const r = e.getBoundingClientRect();
-    return r.bottom > 0 && r.top < vh;
-  });
-  const amt = Math.min(0.06, 0.008 * Math.max(0, cs.length - 1));
-  outs = [
-    ...run(cs, { opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(8px) scale(.985)" }, { d: 0.18 - amt, e: ease("p2in"), s: cs.length > 1 ? amt / (cs.length - 1) : 0, fill: "forwards" }),
-    ...run(viewEls(main), { transform: "none" }, { transform: `translateX(${-dir * 16}px)` }, { d: 0.18, e: ease("p2in"), fill: "forwards" }),
-    ...run(q(main, ".s23-ph"), { opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-6px)" }, { d: 0.144, e: ease("p1in"), fill: "forwards" }),
-  ];
-  // Never leave a page faded out if the navigation stalls or fails.
-  setTimeout(cancelExit, 4000);
+/** Undoes an exit: the person clicked back to the page they are on, or the navigation stalled. */
+export function stay() {
+  outs.forEach((a) => a.cancel());
+  outs = [];
 }
 
 /** Direction of a route change, by sidebar order (+1 = further down the list). */
@@ -175,7 +216,8 @@ const pillPos = new WeakMap<HTMLElement, { t: number; b: number }>();
 const pillTok = new WeakMap<HTMLElement, number>();
 export function movePill(nav: HTMLElement, pill: HTMLElement, key: string | null, animate: boolean) {
   const btn = key ? nav.querySelector<HTMLElement>(`[data-k="${key}"]`) : null;
-  if (!btn) {
+  // Also while the phone menu is closed: hidden rows measure as 0.
+  if (!btn || !nav.offsetHeight) {
     pill.style.clipPath = "inset(0 0 100% 0 round 99px)";
     pillPos.delete(pill);
     return;
@@ -221,9 +263,9 @@ export const zoomFor = (w: number) => (w < 1100 ? 1 : Math.min(1.35, Math.max(0.
 /**
  * Plays the route enter on every client navigation, in a layout effect so the
  * new route is never shown un-animated for a frame. The first mount (a full
- * page load, already server-rendered visible) is left alone. For ~1.5s after a
- * navigation, content that streams in (past a loading skeleton) is animated
- * as it arrives.
+ * page load, already server-rendered visible) is left alone. What streams in
+ * later is animated as it mounts, however long it takes: observers run before
+ * the next paint, and watching stops once nothing is loading any more.
  */
 export function useRouteMotion(ref: RefObject<HTMLElement | null>, pathname: string) {
   const prev = useRef(pathname);
@@ -232,19 +274,21 @@ export function useRouteMotion(ref: RefObject<HTMLElement | null>, pathname: str
     if (!main || prev.current === pathname) return;
     const dir = routeDir(prev.current, pathname);
     prev.current = pathname;
-    cancelExit();
+    outs.forEach((a) => a.cancel());
+    outs = [];
     if (reduced()) return;
-    playEnter(main, dir);
-    let raf = 0;
+    risen = null;
+    playMounted(main, dir);
+    const t0 = performance.now();
+    const settled = () => performance.now() - t0 > 1500 && !main.querySelector(`${LOADING},.animate-pulse,[aria-busy="true"]`);
     const mo = new MutationObserver(() => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => playContent(main));
+      playMounted(main, dir);
+      if (settled()) mo.disconnect();
     });
     mo.observe(main, { childList: true, subtree: true });
-    const stop = setTimeout(() => mo.disconnect(), 1500);
+    const stop = setTimeout(() => settled() && mo.disconnect(), 1600);
     return () => {
       clearTimeout(stop);
-      cancelAnimationFrame(raf);
       mo.disconnect();
     };
   }, [ref, pathname]);

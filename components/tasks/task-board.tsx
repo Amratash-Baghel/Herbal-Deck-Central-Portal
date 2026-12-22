@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -25,10 +26,12 @@ import {
 import { STATUS_COLUMNS, statusLabel, isAgedDone } from "@/lib/tasks";
 import {
   PlusIcon,
-  CheckIcon,
+  SearchIcon,
   TrashIcon,
   ChevronDownIcon,
 } from "@/components/icons";
+import { newer, pendingChanges } from "@/lib/task-moves";
+import { perfEnd, perfStart } from "@/lib/client-perf";
 import type { Task, TaskStatus } from "@/lib/types";
 import type { Person, DeptRef } from "@/components/tasks/types";
 
@@ -81,11 +84,11 @@ function setHistoryOpen(open: boolean) {
  */
 function QuickAddNote({
   noDept,
-  onOpenFull,
+  onError,
   onCreated,
 }: {
   noDept: boolean;
-  onOpenFull: () => void;
+  onError: (message: string | null) => void;
   onCreated: (task: Task) => void;
 }) {
   const [quickTitle, setQuickTitle] = useState("");
@@ -95,43 +98,35 @@ function QuickAddNote({
     const title = quickTitle.trim();
     if (!title || adding || noDept) return;
     setAdding(true);
-    const res = await createTask({ title });
-    setAdding(false);
-    if (res.ok && res.task) {
-      onCreated(res.task as Task);
-      setQuickTitle("");
+    onError(null);
+    try {
+      const res = await createTask({ title });
+      if (res.ok && res.task) {
+        onCreated(res.task as Task);
+        setQuickTitle("");
+      } else onError(res.error || "Could not create task.");
+    } catch {
+      onError("Could not confirm the save. Check the board before retrying.");
+    } finally {
+      setAdding(false);
     }
   }
 
   return (
-    <div className="addnote relative mb-3 rounded-xl px-3 py-2.5">
-      <button
-        type="button"
-        onClick={onOpenFull}
-        disabled={noDept}
-        aria-label="New task with full details"
-        title="New task — set assignee, deadline, colour and description up front"
-        className="absolute right-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-lg border bg-card text-muted-foreground transition hover:border-primary hover:bg-primary hover:text-primary-foreground disabled:pointer-events-none disabled:opacity-50"
-      >
-        <PlusIcon className="h-4 w-4" />
-      </button>
-      <input
-        value={quickTitle}
-        onChange={(e) => setQuickTitle(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            void handleQuickAdd();
-          }
-        }}
-        disabled={noDept}
-        placeholder="Write a note…"
-        className="w-full bg-transparent pr-7 text-sm font-semibold outline-none placeholder:font-medium placeholder:text-muted-foreground disabled:opacity-50"
-      />
-      <p className="mt-1 text-[10.5px] text-muted-foreground">
-        Enter to pin it up
-      </p>
-    </div>
+    <input
+      aria-label="Write a note and press Enter to create a task"
+      value={quickTitle}
+      onChange={(e) => setQuickTitle(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          void handleQuickAdd();
+        }
+      }}
+      disabled={noDept || adding}
+      placeholder="Write a note…"
+      className="ml-auto min-w-0 w-1/2 rounded-lg bg-transparent px-1 text-right text-xs placeholder:text-muted-foreground focus:bg-card focus:text-left"
+    />
   );
 }
 
@@ -169,6 +164,7 @@ export function TaskBoard({
 }) {
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [history, setHistory] = useState<Task[]>(initialHistory);
+  const [changes] = useState(() => pendingChanges<Task>());
 
   // Live moves for tasks someone else is working on (ones you assigned or
   // handed down): when the assignee drags it to In Progress or Done, your copy
@@ -194,17 +190,24 @@ export function TaskBoard({
         { event: "UPDATE", schema: "public", table: "tasks", filter: `id=in.(${watchKey})` },
         (payload) => {
           const next = payload.new as Partial<Task> & { id: string };
-          setTasks((prev) => prev.map((t) => (t.id === next.id ? { ...t, ...next } : t)));
+          if (!changes.receive(next as Partial<Task> & { id: string; updated_at: string })) return;
+          setTasks((prev) => prev.map((t) => (t.id === next.id ? newer(t, { ...t, ...next }) : t)));
         },
       )
       .subscribe();
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [watchKey, me.id]);
+  }, [watchKey, me.id, changes]);
   const [openId, setOpenId] = useState<string | null>(null);
   /** The full create dialog, opened from the + button beside the quick-add box. */
   const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
+  const [department, setDepartment] = useState("");
+  const boardDepartments = useMemo(() => {
+    const ids = new Set(tasks.map(t => t.department_id));
+    return allDepartments.filter(d => ids.has(d.id) || d.id === department);
+  }, [tasks, allDepartments, department]);
   const [dragOver, setDragOver] = useState<TaskStatus | null>(null);
   const [pileOpen, setPileOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -217,12 +220,7 @@ export function TaskBoard({
     getHistoryOpen,
     getHistoryOpenOnServer,
   );
-  // The collapsed History panel is clipped to zero height and inert, so its
-  // notes are only rendered once it has been opened (then kept, so closing
-  // still animates). Nothing visible changes; the board ships and hydrates
-  // up to 50 fewer notes.
-  const [historyRendered, setHistoryRendered] = useState(false);
-  const showHistoryNotes = historyOpen || historyRendered;
+  const showHistoryNotes = historyOpen;
 
   const nameOf = useMemo(() => {
     const m = new Map(people.map((p) => [p.id, p.name]));
@@ -254,6 +252,8 @@ export function TaskBoard({
   }, []);
 
   const handleCreated = useCallback((task: Task) => {
+    setQuery("");
+    setDepartment("");
     setTasks((prev) => [task, ...prev]);
   }, []);
 
@@ -270,22 +270,49 @@ export function TaskBoard({
       color: patch.color,
     });
     if (res.ok && res.task) {
-      setTasks((prev) => [res.task as Task, ...prev]);
+      handleCreated(res.task as Task);
     }
     return res;
   }
 
+  // Preserve the pointer's grip so a corner pickup doesn't jump to the centre on drop.
+  const grip = useRef<{ id: string; dx: number; dy: number } | null>(null);
+  const landing = useRef<{ id: string; x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    const from = landing.current;
+    if (!from) return;
+    landing.current = null;
+    const card = document.querySelector<HTMLElement>(`[data-task-card="${CSS.escape(from.id)}"]`);
+    if (!card || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const rect = card.getBoundingClientRect();
+    const zoom = rect.width / card.offsetWidth || 1;
+    const x = (from.x - rect.left - rect.width / 2) / zoom;
+    const y = (from.y - rect.top - rect.height / 2) / zoom;
+    card.animate([
+      { transform: `translate(${x}px, ${y}px) scale(1.025)`, zIndex: 10 },
+      { transform: "translate(0, 0) scale(1)", zIndex: 10 },
+    ], { duration: 260, easing: "cubic-bezier(.2,.8,.25,1)" });
+  }, [tasks]);
+
   const handleMove = useCallback(
-    async (taskId: string, status: TaskStatus) => {
-      const before = tasksRef.current;
-      setTasks((prev) =>
-        prev.map((t) => (t.id === taskId ? { ...t, status } : t)),
-      );
-      const res = await moveTask(taskId, status);
-      if (!res.ok) setTasks(before);
-      else if (res.task) replaceTask(res.task);
+    async (taskId: string, status: TaskStatus, drop?: { x: number; y: number }) => {
+      setActionError(null);
+      const before = tasksRef.current.find(t => t.id === taskId);
+      if (!before || before.status === status) return;
+      const rect = document.querySelector(`[data-task-card="${CSS.escape(taskId)}"]`)?.getBoundingClientRect();
+      if (rect) landing.current = { id: taskId, ...(drop ?? {
+        x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
+      }) };
+      const change = changes.begin(before);
+      perfStart("task:drop");
+      setTasks(prev => prev.map(t => t.id === taskId ? { ...t, status } : t));
+      const res = await moveTask(taskId, status).catch(() => null);
+      if (res?.ok) perfEnd("task:saved", "task:drop");
+      else setActionError(res?.error ?? "Could not move this task. Check your connection and try again.");
+      const row = changes.settle(taskId, change, res?.ok ? res.task : null);
+      if (row) replaceTask(row);
     },
-    [replaceTask],
+    [replaceTask, changes],
   );
   const moveCard = useCallback(
     (taskId: string, status: TaskStatus) => void handleMove(taskId, status),
@@ -300,20 +327,19 @@ export function TaskBoard({
 
   const handleAssign = useCallback(
     async (taskId: string, assigneeId: string | null) => {
-      const before = tasksRef.current;
+      const before = tasksRef.current.find((t) => t.id === taskId);
+      if (!before) return;
       setActionError(null);
+      const change = changes.begin(before);
       setTasks((prev) =>
         prev.map((t) => (t.id === taskId ? { ...t, assigned_to: assigneeId } : t)),
       );
-      const res = await updateTask(taskId, { assignedTo: assigneeId });
-      if (!res.ok) {
-        setTasks(before);
-        setActionError(res.error ?? "Could not reassign this task.");
-      } else if (res.task) {
-        replaceTask(res.task);
-      }
+      const res = await updateTask(taskId, { assignedTo: assigneeId }).catch(() => null);
+      if (!res?.ok) setActionError(res?.error ?? "Could not reassign this task.");
+      const row = changes.settle(taskId, change, res?.ok ? res.task : null);
+      if (row) replaceTask(row);
     },
-    [replaceTask],
+    [replaceTask, changes],
   );
   const assignCard = useCallback(
     (taskId: string, assigneeId: string | null) => void handleAssign(taskId, assigneeId),
@@ -321,9 +347,19 @@ export function TaskBoard({
   );
 
   async function handleArchive(taskId: string) {
+    await removeCard(taskId, archiveTask, "Could not archive this task.");
+  }
+
+  /** Takes a card off the board at once and puts it back if the server refuses. */
+  async function removeCard(taskId: string, act: typeof archiveTask, message: string) {
+    const task = tasks.find((t) => t.id === taskId);
+    setActionError(null);
     setTasks((prev) => prev.filter((t) => t.id !== taskId));
     setOpenId(null);
-    await archiveTask(taskId);
+    const res = await act(taskId).catch(() => null);
+    if (res?.ok) return;
+    if (task) setTasks((prev) => (prev.some((t) => t.id === taskId) ? prev : [task, ...prev]));
+    setActionError(res?.error ?? message);
   }
 
   async function handleRestore(taskId: string, status: TaskStatus) {
@@ -341,9 +377,7 @@ export function TaskBoard({
   }
 
   async function handleDelete(taskId: string) {
-    setTasks((prev) => prev.filter((t) => t.id !== taskId));
-    setOpenId(null);
-    await deleteTask(taskId);
+    await removeCard(taskId, deleteTask, "Could not delete this task.");
   }
 
   const toggleSelect = useCallback((id: string) => {
@@ -365,11 +399,11 @@ export function TaskBoard({
     if (ids.length === 0 || bulkBusy) return;
     setBulkBusy(true);
     setActionError(null);
-    const res = await bulkMoveTasks(ids, status);
+    const res = await bulkMoveTasks(ids, status).catch((): Awaited<ReturnType<typeof bulkMoveTasks>> => ({ ok: false }));
     setBulkBusy(false);
     if (res.ok && res.tasks) {
       const map = new Map(res.tasks.map((t) => [t.id, t]));
-      setTasks((prev) => prev.map((t) => map.get(t.id) ?? t));
+      setTasks((prev) => prev.map((t) => { const row = map.get(t.id); return row ? newer(t, row) : t; }));
       if (res.skipped) setActionError(`${res.skipped} task(s) couldn't be moved.`);
       exitSelect();
     } else {
@@ -401,10 +435,15 @@ export function TaskBoard({
 
   // Each column's notes, newest first, with Done split into today's (fresh)
   // and the older pile. Only recomputed when the tasks themselves change.
+  const search = query.trim().toLowerCase();
+  const visibleTasks = useMemo(() => tasks.filter(t =>
+    (!department || t.department_id === department) &&
+    (!search || t.title.toLowerCase().includes(search) || nameOf(t.assigned_to)?.toLowerCase().includes(search))
+  ), [tasks, department, search, nameOf]);
   const columns = useMemo(
     () =>
       STATUS_COLUMNS.map((col) => {
-        const items = tasks
+        const items = visibleTasks
           .filter((t) => t.status === col.value)
           .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
         // Done splits in two: today's wins stay full size, everything older
@@ -418,7 +457,7 @@ export function TaskBoard({
           : items;
         return { col, items, piled, fresh };
       }),
-    [tasks, todayISO],
+    [visibleTasks, todayISO],
   );
 
   /** One board note. Shared by the live columns and the collapsed Done pile. */
@@ -452,7 +491,6 @@ export function TaskBoard({
         assigneeNoteColor={noteColorOf(task.assigned_to)}
         selectable={selectMode}
         selected={selected.has(task.id)}
-        faded={isAgedDone(task, todayISO)}
         onToggleSelect={toggleSelect}
         onOpen={setOpenId}
         onMove={!selectMode && canMove ? moveCard : undefined}
@@ -480,16 +518,14 @@ export function TaskBoard({
       )}
 
       {/* Multi-select toolbar */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div className="board-actions mb-4 flex flex-wrap items-center justify-end gap-2 text-sm">
         {!selectMode ? (
-          <button
-            type="button"
-            onClick={() => setSelectMode(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition hover:bg-accent"
-          >
-            <CheckIcon className="h-4 w-4" />
-            Select
-          </button>
+          <>
+            <button type="button" onClick={() => setSelectMode(true)} className="rounded-full bg-card px-5 py-3 hover:bg-accent">Select</button>
+            <button type="button" onClick={openCreate} disabled={noDept} className="inline-flex items-center gap-1 rounded-full bg-foreground px-5 py-3 font-semibold text-background hover:opacity-85 disabled:opacity-50">
+              <PlusIcon className="size-4" /> New task
+            </button>
+          </>
         ) : (
           <>
             <span className="text-sm font-medium">{selected.size} selected</span>
@@ -524,49 +560,79 @@ export function TaskBoard({
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <label className="flex w-full items-center gap-2 rounded-full bg-card px-4 py-3 text-sm focus-within:ring-2 sm:w-80">
+          <SearchIcon className="size-4" />
+          <input type="search" aria-label="Search tasks" placeholder="Search tasks" value={query}
+            onChange={e => setQuery(e.target.value)} disabled={selectMode} className="min-w-0 flex-1 bg-transparent outline-none" />
+        </label>
+        {[{ id: "", name: "All departments" }, ...boardDepartments].map(d => (
+          <button key={d.id} type="button" disabled={selectMode} aria-pressed={department === d.id}
+            onClick={() => setDepartment(d.id)}
+            className="rounded-full bg-card px-3 py-2 text-xs transition-colors hover:bg-accent aria-pressed:bg-[#c72129] aria-pressed:font-semibold aria-pressed:text-white">
+            {d.name}
+          </button>
+        ))}
+      </div>
+      <div
+        className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3"
+        onDragStartCapture={e => {
+          const card = (e.target as HTMLElement).closest<HTMLElement>("[data-task-card]");
+          if (!card?.draggable || !card.dataset.taskCard) return;
+          const rect = card.getBoundingClientRect();
+          grip.current = {
+            id: card.dataset.taskCard,
+            dx: rect.left + rect.width / 2 - e.clientX,
+            dy: rect.top + rect.height / 2 - e.clientY,
+          };
+        }}
+        onDragEnd={() => {
+          grip.current = null;
+          setDragOver(null);
+        }}
+      >
         {columns.map(({ col, items, piled, fresh }) => {
           return (
             <div
               key={col.value}
+              data-m="card"
               onDragOver={(e) => {
+                if (!grip.current) return;
                 e.preventDefault();
                 setDragOver(col.value);
               }}
-              onDragLeave={() => setDragOver((c) => (c === col.value ? null : c))}
+              onDragLeave={(e) => {
+                if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+                setDragOver(c => c === col.value ? null : c);
+              }}
               onDrop={(e) => {
                 e.preventDefault();
                 setDragOver(null);
-                const id = e.dataTransfer.getData("text/plain");
-                if (id) void handleMove(id, col.value);
+                const held = grip.current;
+                grip.current = null;
+                if (!held || held.id !== e.dataTransfer.getData("application/x-studio-task")) return;
+                void handleMove(held.id, col.value, { x: e.clientX + held.dx, y: e.clientY + held.dy });
               }}
               className={`col-well flex flex-col rounded-3xl border bg-muted p-3 transition ${
                 dragOver === col.value ? "ring-2 ring-primary" : ""
               }`}
             >
-              <div className="mb-3 flex items-center justify-between px-1">
-                <h2 className="text-sm font-semibold tracking-tight">
-                  {col.label}
-                </h2>
-                <span className="rounded-full bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                  {items.length}
-                </span>
+              <div className="mb-3 flex items-center gap-2 px-1">
+                <h2 className="text-sm font-semibold tracking-tight">{col.label}</h2>
+                <span className="rounded-full bg-foreground px-2 text-xs font-medium text-background">{items.length}</span>
+                {col.value === "todo" && (
+                  <QuickAddNote noDept={noDept} onError={setActionError} onCreated={handleCreated} />
+                )}
+                {col.value === "done" && (
+                  <button className="ml-auto text-xs text-muted-foreground hover:underline"
+                    aria-expanded={historyOpen} aria-controls="task-history-panel"
+                    onClick={() => {
+                      setHistoryOpen(!historyOpen);
+                      if (!historyOpen) requestAnimationFrame(() => document.getElementById("task-history-panel")?.scrollIntoView({block:"start"}));
+                    }}>History {history.length}</button>
+                )}
               </div>
-
-              {/* The add affordance is a blank note, pinned crooked. Typing in
-                  it straightens it; Enter pins it up. The + corner opens the
-                  full form for when a title alone won't do. */}
-              {col.value === "todo" && (
-                <QuickAddNote
-                  noDept={noDept}
-                  onOpenFull={openCreate}
-                  onCreated={handleCreated}
-                />
-              )}
-
-              <div
-                className={`flex flex-col gap-3 ${piled.length ? "" : "flex-1"}`}
-              >
+              <div className="flex flex-col gap-2">
                 {fresh.map(renderCard)}
                 {items.length === 0 && col.value !== "todo" && (
                   <p className="px-1 py-6 text-center text-xs text-muted-foreground">
@@ -620,12 +686,11 @@ export function TaskBoard({
           drops; a note comes back only via an explicit restore. It sits under
           the board rather than in it, so collapsed it costs a strip of height
           and no width at all. */}
-      <div className="mt-4">
+      <div className={historyOpen ? "mt-4" : "hidden"}>
         <h2>
           <button
             type="button"
             onClick={() => {
-              if (historyOpen) setHistoryRendered(true);
               setHistoryOpen(!historyOpen);
             }}
             aria-expanded={historyOpen}
@@ -684,7 +749,6 @@ export function TaskBoard({
                       todayISO={todayISO}
                       editable={false}
                       assigneeNoteColor={noteColorOf(task.assigned_to)}
-                      faded
                       onOpen={setOpenId}
                     />
                     {canRestore && (

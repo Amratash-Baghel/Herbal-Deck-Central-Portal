@@ -14,6 +14,8 @@
  * Plain fetch against the REST API — no googleapis dependency.
  */
 
+import "server-only";
+
 const FOLDER_NAME = "Herbal Deck Portal";
 const DRIVE = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
@@ -53,7 +55,8 @@ async function drive(url: string, init: RequestInit = {}): Promise<Response> {
     headers: { ...init.headers, authorization: `Bearer ${await accessToken()}` },
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(`Google Drive request failed (${res.status}).`);
+  const rangeRejected = res.status === 416 && new Headers(init.headers).has("range");
+  if (!res.ok && !rangeRejected) throw new Error(`Google Drive request failed (${res.status}).`);
   return res;
 }
 
@@ -134,8 +137,10 @@ export async function driveFileFor(
 }
 
 /** Stream a file's bytes (call driveFileFor first to check it belongs). */
-export async function downloadFromDrive(fileId: string): Promise<ReadableStream<Uint8Array> | null> {
-  return (await drive(`${DRIVE}/files/${encodeURIComponent(fileId)}?alt=media`)).body;
+export async function downloadFromDrive(fileId: string, range: string | null): Promise<Response> {
+  return drive(`${DRIVE}/files/${encodeURIComponent(fileId)}?alt=media`, {
+    headers: range ? { Range: range } : {},
+  });
 }
 
 /**
@@ -170,22 +175,13 @@ export async function startResumableUpload(opts: {
   return url;
 }
 
-/**
- * After a large upload: confirm the file is the caller's, for this chat, then
- * turn on its secret link ("anyone with the link can view", not searchable)
- * so chat members can open and stream it straight from Google.
- */
-export async function shareUploadedFile(
+/** Verify ownership without granting public link access. */
+export async function verifyUploadedFile(
   fileId: string,
   conversationId: string,
   uploadedBy: string,
 ): Promise<{ name: string; mime: string; size: number } | null> {
   const meta = await fileMeta(fileId);
   if (meta.appProperties?.conversationId !== conversationId || meta.appProperties?.uploadedBy !== uploadedBy) return null;
-  await drive(`${DRIVE}/files/${encodeURIComponent(fileId)}/permissions?fields=id`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ role: "reader", type: "anyone", allowFileDiscovery: false }),
-  });
   return { name: meta.name, mime: meta.mimeType, size: Number(meta.size ?? 0) };
 }

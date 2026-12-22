@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { mergeMessages } from "./chat-model";
+import { coalescer, mergeMessages, summarize, version } from "./chat-model";
 import { useNotifications } from "@/components/notifications/notifications-provider";
 import { portalIsFocused } from "@/lib/desktop-notifications";
 import type { Message } from "@/lib/types";
@@ -19,7 +19,7 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
   const [selected,setSelected] = useState(initialId || "");
   const [base,setBase] = useState<LiveMessage[]>([]);
   const [participants,setParticipants] = useState<Participant[]>([]);
-  const [loading,setLoading] = useState(false);
+  const [loading,setLoading] = useState(Boolean(initialId));
   const [loadError,setLoadError] = useState("");
   const [advanced,setAdvanced] = useState(false);
   const [connection,setConnection] = useState("Connecting");
@@ -35,7 +35,17 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
   const messagesRef = useRef(base);
   const generation = useRef(0);
   const capability = useRef(false);
+  /** Settles once the server has said whether replies, reactions and pins exist. */
+  const capabilityReady = useRef<Promise<boolean>>(new Promise(() => {}));
   const syncSequence = useRef(0);
+  const [oncePerThread] = useState(coalescer);
+  const [oncePerList] = useState(coalescer);
+  /** Cancels the reads of a thread that is no longer on screen. */
+  const reads = useRef<AbortController | null>(null);
+  /** Set while a refresh should also re-read the older loaded pages (after a reconnect). */
+  const deep = useRef(false);
+  /** Bumped by every live reaction or pin, so a slower read can't undo it. */
+  const extrasSequence = useRef(0);
   const atBottom = useRef(true);
   const lastMarked = useRef("");
   const marking = useRef("");
@@ -46,29 +56,22 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
   useEffect(() => { participantsRef.current = participants; },[participants]);
   useEffect(() => { conversationsRef.current = conversations; },[conversations]);
 
-  const refreshConversations = useCallback(async () => {
+  const refreshConversations = useCallback(() => oncePerList(meId, async () => {
     const [cs,ps,counts] = await Promise.all([
-      supabase.from("conversations").select("*"),
+      supabase.from("conversations").select("id,type,name,last_message_at,last_message_preview"),
       supabase.from("conversation_participants").select("conversation_id,profile_id,is_admin"),
       supabase.rpc("unread_counts"),
     ]);
     if (cs.error || ps.error || counts.error) return;
-    const list:ConversationSummary[] = (cs.data || []).map(c => ({
-      id:c.id,type:c.type,name:c.name,
-      participantIds:(ps.data || []).filter(p=>p.conversation_id===c.id).map(p=>p.profile_id),
-      amAdmin:(ps.data || []).some(p=>p.conversation_id===c.id && p.profile_id===meId && p.is_admin),
-      unread:Number((counts.data || []).find((u:{conversation_id:string})=>u.conversation_id===c.id)?.unread || 0),
-      lastMessageAt:c.last_message_at,lastMessagePreview:c.last_message_preview,
-    }));
-    list.sort((a,b)=>(b.lastMessageAt || "").localeCompare(a.lastMessageAt || "") || a.id.localeCompare(b.id));
+    const list = summarize(cs.data || [],ps.data || [],counts.data || [],meId);
     setConversations(list);
     if (selectedRef.current && !list.some(c=>c.id===selectedRef.current)) {
       selectedRef.current=""; generation.current++; messagesRef.current=[];setSelected(""); setBase([]); setPinnedMessages([]);setParticipants([]);setLoading(false);setUnreadAfter(null);setActiveConversation(null);
     }
-  },[supabase,meId,setActiveConversation]);
+  }),[supabase,meId,setActiveConversation,oncePerList]);
 
   const enrich = useCallback(async (messages:Message[]):Promise<LiveMessage[]> => {
-    if (!capability.current || !messages.length) return messages;
+    if (!messages.length || !await capabilityReady.current) return messages;
     const ids = messages.map(m=>m.id);
     const [reactions,pins] = await Promise.all([
       supabase.from("message_reactions").select("*").in("message_id",ids),
@@ -90,7 +93,6 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
    * and pin carry over — so neither costs the two lookups enrich() makes.
    */
   const fresh = useCallback((message:Message, existing?:LiveMessage):LiveMessage => {
-    if (!capability.current) return message;
     return {...message,reply:message.reply_to_id || undefined,edited:Boolean(message.edited_at),deleted:Boolean(message.deleted_at),
       reactions:existing?.reactions ?? [],pinned:existing?.pinned ?? false,pinnedBy:existing?.pinnedBy};
   },[]);
@@ -110,65 +112,9 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
     }
   },[supabase,markConversationRead]);
 
-  const sync = useCallback(async (initialLoad=false) => {
-    const id = selectedRef.current, gen = generation.current, seq = ++syncSequence.current;
-    if (!id) return;
-    const valid = () => selectedRef.current===id && generation.current===gen && syncSequence.current===seq;
-    try {
-      // Verify membership before exposing cached content after a reconnect.
-      const parts = await supabase.from("conversation_participants").select("profile_id,last_read_at,joined_at,is_admin").eq("conversation_id",id);
-      if (!valid()) return;
-      if (parts.error) throw new Error("Could not load conversation members.");
-      if (!parts.data?.some(p=>p.profile_id===meId)) {
-        selectedRef.current="";generation.current++;messagesRef.current=[];setSelected(""); setBase([]);setPinnedMessages([]);setParticipants([]);setLoading(false);setUnreadAfter(null);setActiveConversation(null);
-        setLoadError("This conversation is no longer available."); return;
-      }
-      setParticipants(parts.data as Participant[]);
-      if (initialLoad) setUnreadAfter(parts.data.find(p=>p.profile_id===meId)?.last_read_at || null);
-      if(capability.current) {
-        const pins=await supabase.from("conversation_pins").select("message_id,pinned_by,messages!inner(*)").eq("messages.conversation_id",id).order("created_at",{ascending:false}).limit(100);
-        if(pins.error) throw new Error("Could not refresh pinned messages.");
-        if(valid()) setPinnedMessages((pins.data || []).flatMap(p=>{
-          const message = p.messages as unknown as Message;
-          return message && !message.deleted_at ? [{...message,pinned:true,pinnedBy:p.pinned_by}]:[];
-        }));
-      }
-      if(windowedRef.current && !initialLoad) {
-        const ids=messagesRef.current.map(m=>m.id);
-        if(ids.length) {
-          const result=await supabase.from("messages").select("*").eq("conversation_id",id).in("id",ids);
-          if(result.error) throw new Error("Could not refresh history.");
-          const rows=await enrich((result.data || []) as Message[]);
-          if(valid()) {setBase(mergeMessages([],rows));setLoadError("");}
-        }
-        return;
-      }
-      const result = await supabase.from("messages").select("*").eq("conversation_id",id)
-        .order("created_at",{ascending:false}).order("id",{ascending:false}).limit(50);
-      if (result.error) throw new Error("Could not load messages. Your draft is safe.");
-      let rows = (result.data || []) as Message[];
-      // Refresh old loaded IDs too: edits/deletions do not change created_at.
-      // (One chunk at a time on purpose: a deep history is dozens of chunks,
-      // and firing them all at once would burst the small PostgREST pool.)
-      const latestIds = new Set(rows.map(n=>n.id));
-      const oldIds = initialLoad ? [] : messagesRef.current.filter(m=>m.conversation_id===id && !latestIds.has(m.id)).map(m=>m.id);
-      for (let i=0;i<oldIds.length;i+=100) {
-        const older = await supabase.from("messages").select("*").eq("conversation_id",id).in("id",oldIds.slice(i,i+100));
-        if (older.error) throw new Error("Could not refresh history.");
-        rows=rows.concat(older.data || []);
-      }
-      const enriched:LiveMessage[]=[];
-      for(let i=0;i<rows.length;i+=100) enriched.push(...await enrich(rows.slice(i,i+100)));
-      if (!valid()) return;
-      setBase(mergeMessages([],enriched)); setLoadError("");
-      if (initialLoad) setHasOlder((result.data?.length || 0)===50);
-    } catch(e) { if(valid()) setLoadError(e instanceof Error ? e.message : "Could not refresh messages."); }
-    finally { if(valid()) setLoading(false); }
-  },[supabase,meId,enrich,setActiveConversation]);
-
   const refreshPins = useCallback(async () => {
     const id = selectedRef.current, gen = generation.current;
-    if (!id || !capability.current) return;
+    if (!id || !await capabilityReady.current) return;
     const pins=await supabase.from("conversation_pins").select("message_id,pinned_by,messages!inner(*)").eq("messages.conversation_id",id).order("created_at",{ascending:false}).limit(100);
     if (pins.error || selectedRef.current!==id || generation.current!==gen) return;
     setPinnedMessages((pins.data || []).flatMap(p=>{
@@ -176,6 +122,93 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
       return message && !message.deleted_at ? [{...message,pinned:true,pinnedBy:p.pinned_by}]:[];
     }));
   },[supabase]);
+
+  /**
+   * Bring the open thread up to date. Membership is verified first; then the
+   * visible page and the pins are read together and the messages are shown at
+   * once. Reactions and pin flags follow and can never hold the text back.
+   * Older loaded pages are re-read only after a reconnect (`deep`), in the
+   * background: while the socket is up their changes arrive as events.
+   */
+  const load = useCallback(async (initialLoad:boolean) => {
+    const id = selectedRef.current, gen = generation.current;
+    if (!id) return;
+    const signal = (reads.current ??= new AbortController()).signal;
+    const open = () => selectedRef.current===id && generation.current===gen;
+    const wasDeep = deep.current; deep.current = false;
+    try {
+      const parts = await supabase.from("conversation_participants").select("profile_id,last_read_at,joined_at,is_admin").eq("conversation_id",id).abortSignal(signal);
+      if (!open()) return;
+      if (parts.error) throw new Error("Could not load conversation members.");
+      if (!parts.data?.some(p=>p.profile_id===meId)) {
+        selectedRef.current="";generation.current++;messagesRef.current=[];setSelected(""); setBase([]);setPinnedMessages([]);setParticipants([]);setLoading(false);setUnreadAfter(null);setActiveConversation(null);
+        setLoadError("This conversation is no longer available."); return;
+      }
+      setParticipants(parts.data as Participant[]);
+      if (initialLoad) setUnreadAfter(parts.data.find(p=>p.profile_id===meId)?.last_read_at || null);
+      void refreshPins();
+
+      const reread = async (ids:string[]) => {
+        const result = await supabase.from("messages").select("*").eq("conversation_id",id).in("id",ids).abortSignal(signal);
+        if (!open()) return;
+        if (result.error) throw new Error("Could not refresh history.");
+        const found = new Set((result.data || []).map(m=>m.id)), asked = new Set(ids);
+        show((result.data || []) as Message[], ms=>ms.filter(m=>!asked.has(m.id) || found.has(m.id)));
+        await decorate(result.data as Message[]);
+      };
+      // Lays the rows just read over what is on screen. An edit or deletion that
+      // arrived live while they were being read is newer, so it stays.
+      const show = (rows:Message[], keep:(ms:LiveMessage[])=>LiveMessage[] = ms=>ms) => setBase(ms=>{
+        const known = new Map(ms.map(m=>[m.id,m]));
+        return mergeMessages(keep(ms),rows.map(row=>{ const now=known.get(row.id); return now && version(now)>version(row) ? now : fresh(row,now); }));
+      });
+      // Reactions and pin flags are extras: a failure leaves the thread readable.
+      const decorate = async (rows:Message[]) => {
+        let seq:number, tries = 0, extra:Map<string,LiveMessage>;
+        do { // read again if someone reacted or pinned meanwhile
+          seq = extrasSequence.current;
+          extra = new Map((await enrich(rows).catch(()=>[] as LiveMessage[])).map(m=>[m.id,m]));
+        } while (open() && seq!==extrasSequence.current && ++tries<3);
+        if (open() && extra.size && capability.current) setBase(ms=>ms.map(m=>{ const e=extra.get(m.id); return e ? {...m,reactions:e.reactions,pinned:e.pinned,pinnedBy:e.pinnedBy} : m; }));
+      };
+
+      if (windowedRef.current) {
+        const ids = messagesRef.current.map(m=>m.id);
+        for (let i=0;i<ids.length && open();i+=100) await reread(ids.slice(i,i+100));
+        if (open()) setLoadError("");
+        return;
+      }
+      const seq = syncSequence.current;
+      const result = await supabase.from("messages").select("*").eq("conversation_id",id)
+        .order("created_at",{ascending:false}).order("id",{ascending:false}).limit(50).abortSignal(signal);
+      if (!open()) return;
+      if (result.error) throw new Error("Could not load messages. Your draft is safe.");
+      const rows = (result.data || []) as Message[], latestIds = new Set(rows.map(m=>m.id));
+      const loaded = messagesRef.current.filter(m=>m.conversation_id===id);
+      const older = loaded.filter(m=>!latestIds.has(m.id));
+      setLoadError(""); setLoading(false);
+      if (windowedRef.current) return;
+      if (rows.length===50 && loaded.length && older.length===loaded.length) {
+        // More than a page was missed: the newest page no longer touches the
+        // loaded one. Never show the two as if they were continuous.
+        if (!atBottom.current) { windowedRef.current=true; setWindowed(true); return; }
+        setBase(mergeMessages([],rows.map(row=>fresh(row)))); setHasOlder(true);
+      } else {
+        // A message in the page's range that the server no longer returns is gone,
+        // unless it only just arrived live.
+        const from = rows.length===50 ? rows[49].created_at : "", settled = syncSequence.current===seq;
+        show(rows, ms=>settled ? ms.filter(m=>latestIds.has(m.id) || m.created_at<from) : ms);
+        if (initialLoad) setHasOlder(rows.length===50);
+      }
+      await decorate(rows);
+      if (wasDeep) {
+        const ids = older.map(m=>m.id).reverse();
+        for (let i=0;i<ids.length && open() && !windowedRef.current;i+=100) await reread(ids.slice(i,i+100));
+      }
+    } catch(e) { if(wasDeep) deep.current=true; if(open()) setLoadError(e instanceof Error ? e.message : "Could not refresh messages."); }
+    finally { if(open()) setLoading(false); }
+  },[supabase,meId,enrich,fresh,refreshPins,setActiveConversation]);
+  const sync = useCallback((initialLoad=false) => oncePerThread(`${selectedRef.current}:${generation.current}`,()=>load(initialLoad)),[oncePerThread,load]);
 
   const refreshParticipants = useCallback(async () => {
     const id = selectedRef.current, gen = generation.current;
@@ -185,14 +218,18 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
     setParticipants(parts.data as Participant[]);
   },[supabase]);
 
+  /** Everything still being read for the thread on screen is now obsolete. */
+  const drop = useCallback(() => { reads.current?.abort(); reads.current=null; generation.current++; },[]);
+
   const select = useCallback((id:string) => {
-    generation.current++; selectedRef.current=id; messagesRef.current=[]; lastMarked.current="";windowedRef.current=false;setWindowed(false);setPinnedMessages([]);
+    drop(); setLoadError("");
+    selectedRef.current=id; messagesRef.current=[]; lastMarked.current="";windowedRef.current=false;setWindowed(false);setPinnedMessages([]);
     setSelected(id); setBase([]); setParticipants([]); setUnreadAfter(null); setLoading(Boolean(id)); setHasOlder(false); setOlderBusy(false);
     activeOnScreen.current=Boolean(id); atBottom.current=true;
     setActiveConversation(id || null);
     window.history.replaceState(null,"",id ? `/chat?c=${encodeURIComponent(id)}` : "/chat");
     void sync(true);
-  },[sync,setActiveConversation]);
+  },[sync,drop,setActiveConversation]);
 
   const showMessage = useCallback(async (messageId:string) => {
     const id=selectedRef.current, gen=generation.current;
@@ -210,9 +247,10 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
     setBase(mergeMessages([],rows));setHasOlder((before.data?.length || 0)===25);return true;
   },[supabase,enrich]);
   const latest = useCallback(async()=>{
-    windowedRef.current=false;setWindowed(false);atBottom.current=true;setLoading(true);
-    messagesRef.current=[];await sync(true);
-  },[sync]);
+    drop();
+    windowedRef.current=false;setWindowed(false);atBottom.current=true;setLoading(true);setOlderBusy(false);
+    messagesRef.current=[];setBase([]);await sync(true);
+  },[sync,drop]);
 
   const loadOlder = useCallback(async () => {
     const first = messagesRef.current[0], id=selectedRef.current,gen=generation.current;
@@ -229,23 +267,30 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
     finally { if(generation.current===gen) setOlderBusy(false); }
   },[supabase,enrich,olderBusy]);
 
-  const accept = useCallback(async (message:Message) => {
+  // The list follows a change by at most 200 ms; a burst costs one refresh.
+  const listTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const queueList = useCallback(() => {
+    listTimer.current ??= setTimeout(() => { listTimer.current=undefined; void refreshConversations(); },200);
+  },[refreshConversations]);
+
+  const accept = useCallback((message:Message) => {
     if (selectedRef.current===message.conversation_id && (!windowedRef.current || messagesRef.current.some(m=>m.id===message.id))) {
       syncSequence.current++;setBase(ms=>mergeMessages(ms,[fresh(message,ms.find(m=>m.id===message.id))]));
     }
-    void refreshConversations();
-  },[fresh,refreshConversations]);
+    queueList();
+  },[fresh,queueList]);
 
   useEffect(() => {
     let cancelled=false;
-    void (async()=>{
-      const result=await supabase.rpc("chat_capabilities");
-      if(cancelled) return;
-      capability.current=!result.error && result.data===1; setAdvanced(capability.current);
-      if(selectedRef.current) {setLoading(true); void sync(true);}
-    })();
-    return ()=>{cancelled=true;};
-  },[supabase,sync]);
+    // The first page doesn't wait for this answer; only reactions and pins do.
+    capabilityReady.current=Promise.resolve(supabase.rpc("chat_capabilities")).then(result=>{
+      const ok=!result.error && result.data===1;
+      if(!cancelled) {capability.current=ok; setAdvanced(ok);}
+      return ok;
+    },()=>false);
+    if(selectedRef.current) void sync(true);
+    return ()=>{cancelled=true;drop();};
+  },[supabase,sync,drop]);
   useEffect(() => {
     // Realtime already pushes every change, so each one is applied as narrowly
     // as it allows. A full re-sync of the open thread (its latest page, pins,
@@ -253,11 +298,11 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
     // is kept for changes that can't be applied piecemeal, for reconnects, and
     // as a slow safety net — not for every message someone sends.
     let syncTimer:ReturnType<typeof setTimeout> | undefined;
-    let listTimer:ReturnType<typeof setTimeout> | undefined;
+    let pinsTimer:ReturnType<typeof setTimeout> | undefined;
+    const queuePins=()=>{ clearTimeout(pinsTimer); pinsTimer=setTimeout(()=>{void refreshPins();},200); };
     let connected=false;
     let lastFull=0;
-    const queueList=()=>{ clearTimeout(listTimer); listTimer=setTimeout(()=>{void refreshConversations();},200); };
-    const refresh=()=>{ lastFull=Date.now(); clearTimeout(syncTimer); syncTimer=setTimeout(()=>{void sync();},200); queueList(); };
+    const refresh=()=>{ lastFull=Date.now(); syncTimer??=setTimeout(()=>{syncTimer=undefined;void sync();},200); queueList(); };
     const inOpenThread=(row:unknown)=>Boolean(selectedRef.current) && (row as {conversation_id?:string} | null)?.conversation_id===selectedRef.current;
     // A new message in the open thread arrives complete in the event payload, so
     // merge it directly. The list (order, preview, unread) follows from the
@@ -271,9 +316,18 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
     channel.on("postgres_changes",{event:"INSERT",schema:"public",table:"messages"},payload=>{
       if(inOpenThread(payload.new)) mergeIncoming(payload.new as Message); else queueList();
     });
-    // Edits and soft-deletes: re-sync only when they touch the thread on screen.
+    // Edits and soft-deletes arrive as the full row too. (Postgres leaves out a
+    // long, unchanged body; then the row has to be read.)
     channel.on("postgres_changes",{event:"UPDATE",schema:"public",table:"messages"},payload=>{
-      if(inOpenThread(payload.new)) refresh(); else queueList();
+      const row=payload.new as Message;
+      if(inOpenThread(row)) {
+        if(typeof row.body!=="string" || !Array.isArray(row.attachments)) refresh();
+        else {
+          syncSequence.current++;setBase(ms=>ms.map(m=>m.id===row.id && version(m)<=version(row) ? fresh(row,m) : m));
+          if(pinnedRef.current.some(m=>m.id===row.id)) queuePins();
+        }
+      }
+      queueList();
     });
     channel.on("postgres_changes",{event:"DELETE",schema:"public",table:"messages"},refresh);
     channel.on("postgres_changes",{event:"*",schema:"public",table:"conversations"},queueList);
@@ -323,6 +377,7 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
       const add=payload.eventType==="INSERT", r=(add ? payload.new : payload.old) as Partial<Reaction>;
       if(!r.message_id || !r.profile_id || !r.emoji) { if(payload.eventType!=="UPDATE") refresh(); return; }
       if(!messagesRef.current.some(m=>m.id===r.message_id)) return;
+      extrasSequence.current++;
       const same=(x:Reaction)=>x.message_id===r.message_id && x.profile_id===r.profile_id && x.emoji===r.emoji;
       setBase(ms=>ms.map(m=>{
         if(m.id!==r.message_id) return m;
@@ -333,12 +388,11 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
     });
     // Pins: flag the loaded message at once; the pinned strip needs the pinned
     // message's text, so re-read just that list (one query, not a re-sync).
-    let pinsTimer:ReturnType<typeof setTimeout> | undefined;
-    const queuePins=()=>{ clearTimeout(pinsTimer); pinsTimer=setTimeout(()=>{void refreshPins();},200); };
     channel.on("postgres_changes",{event:"*",schema:"public",table:"conversation_pins"},payload=>{
       if(!capability.current || !selectedRef.current) return;
       const pinned=payload.eventType==="INSERT", row=(pinned ? payload.new : payload.old) as {message_id?:string;pinned_by?:string};
       if(!row.message_id) { queuePins(); return; }
+      extrasSequence.current++;
       const loaded=messagesRef.current.some(m=>m.id===row.message_id);
       // An unpin (DELETE, which skips RLS) of something neither loaded here nor
       // in this thread's pinned list can't change what's on screen.
@@ -358,7 +412,7 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
       connected=status==="SUBSCRIBED";
       setConnection(connected ? "Connected" : "Reconnecting");
       // Catch up on anything missed while the socket was down.
-      if(connected) refresh();
+      if(connected) { deep.current=true; refresh(); }
     });
     // Coming back to the tab re-syncs only if realtime is down or it has been a
     // while; alt-tabbing back after a few seconds has missed nothing.
@@ -374,8 +428,8 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
       if(!connected || Date.now()-lastFull>300_000) refresh();
     },15000);
     window.addEventListener("online",onReturn); window.addEventListener("focus",onReturn); document.addEventListener("visibilitychange",onReturn);
-    return ()=>{clearTimeout(syncTimer);clearTimeout(listTimer);clearTimeout(pinsTimer);clearInterval(interval);void supabase.removeChannel(channel);window.removeEventListener("online",onReturn);window.removeEventListener("focus",onReturn);document.removeEventListener("visibilitychange",onReturn);};
-  },[supabase,meId,sync,refreshConversations,markRead,fresh,refreshPins]);
+    return ()=>{clearTimeout(syncTimer);clearTimeout(listTimer.current);listTimer.current=undefined;clearTimeout(pinsTimer);clearInterval(interval);void supabase.removeChannel(channel);window.removeEventListener("online",onReturn);window.removeEventListener("focus",onReturn);document.removeEventListener("visibilitychange",onReturn);};
+  },[supabase,meId,sync,queueList,markRead,fresh,refreshPins]);
   // Other members' read receipts for the conversation on screen, filtered by
   // the realtime server so a client only receives the reads it can display
   // (the "Seen by" line of the open thread) — not every read in every group it

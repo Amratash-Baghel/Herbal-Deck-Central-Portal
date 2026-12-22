@@ -49,7 +49,7 @@ export function EmployeeList({
   departments: Department[];
   currentUserId: string;
   isAdmin: boolean;
-  /** Only the ceo@herbaldeck.com account (re-checked on the server). */
+  /** Only the configured password administrator (re-checked on the server). */
   canSetPasswords?: boolean;
 }) {
   const [query, setQuery] = useState("");

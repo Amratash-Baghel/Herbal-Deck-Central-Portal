@@ -1,3 +1,4 @@
+import { authorizedCron } from "@/lib/cron-auth";
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { localDateISO } from "@/lib/time";
@@ -14,9 +15,7 @@ import { localDateISO } from "@/lib/time";
  * sends automatically.
  */
 export async function GET(request: NextRequest) {
-  const expected = process.env.CRON_SECRET;
-  const authHeader = request.headers.get("authorization");
-  if (!expected || authHeader !== `Bearer ${expected}`) {
+  if (!authorizedCron(request.headers.get("authorization"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -25,7 +24,7 @@ export async function GET(request: NextRequest) {
   const { data, error } = await admin.rpc("materialize_scheduled_tasks", { d: today });
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "Schedule creation failed" }, { status: 500 });
   }
   return NextResponse.json({ date: today, created: data ?? 0 });
 }

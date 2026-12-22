@@ -1,4 +1,4 @@
-import { getUserAccess } from "@/lib/auth";
+import { requireReportViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/page-header";
 import { TeamOverview, type OverviewRow } from "@/components/reporting/team-overview";
@@ -22,9 +22,9 @@ type EodOverviewRow = { employee_id: string; completed: number };
  * HR see everyone; team leads see only their own department(s).
  */
 export default async function TeamOverviewPage() {
-  const access = await getUserAccess();
+  const access = await requireReportViewer();
   const scopeDeptIds =
-    access && !access.canManageUsers ? new Set(access.departmentIds) : null;
+    !access.canManageUsers ? new Set(access.departmentIds) : null;
   const supabase = await createClient();
   const today = localDateISO();
 

@@ -1,4 +1,4 @@
-import { getUserAccess } from "@/lib/auth";
+import { requireReportViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/page-header";
 import { EodList, type EodListPerson } from "@/components/reporting/eod-list";
@@ -21,9 +21,9 @@ export default async function EodReportsPage({
   searchParams: Promise<{ employee?: string; date?: string }>;
 }) {
   const { employee, date } = await searchParams;
-  const access = await getUserAccess();
+  const access = await requireReportViewer();
   const scopeDeptIds =
-    access && !access.canManageUsers ? new Set(access.departmentIds) : null;
+    !access.canManageUsers ? new Set(access.departmentIds) : null;
   const supabase = await createClient();
 
   const [{ data: reports }, { data: profs }, { data: membs }, { data: depts }] =

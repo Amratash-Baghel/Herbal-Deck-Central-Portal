@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkFile, DIRECT_UPLOAD_BYTES, driveLinks } from "@/lib/chat-attachments";
+import { checkFile, DIRECT_UPLOAD_BYTES } from "@/lib/chat-attachments";
 import { driveConfigured, uploadToDrive, driveFileFor, downloadFromDrive } from "@/lib/google-drive";
 import { chatParticipant } from "./participant";
 
@@ -9,7 +9,7 @@ import { chatParticipant } from "./participant";
  *   POST  form-data { conversationId, file }  → { path }     (files ≤ 4 MB)
  *   GET   ?path=<conversationId>/gdrive/<fileId>.<ext>  → the file
  *
- * Larger files skip this route: ./session and ./finalize let the browser send
+ * Larger uploads skip POST: ./session and ./finalize let the browser send
  * them straight to Google. Every request here requires a signed-in participant
  * of the conversation — the same rule the Supabase bucket's RLS enforces.
  */
@@ -67,21 +67,31 @@ export async function GET(request: NextRequest) {
   try {
     const file = await driveFileFor(fileId, conversationId);
     if (!file) return new NextResponse(null, { status: 404 });
-    // Big files are never streamed through Vercel (it would use up the
-    // monthly transfer allowance); send the member on to Google instead.
-    if (file.size > DIRECT_UPLOAD_BYTES) return NextResponse.redirect(driveLinks(fileId).view, 302);
+    // Forward a single byte range for media seeking. Never forward credentials.
+    const range = request.headers.get("range");
+    if (range && !/^bytes=(?:\d+-\d*|-\d+)$/.test(range)) {
+      return new NextResponse(null, { status: 416 });
+    }
+    const media = await downloadFromDrive(fileId, range);
+    if (media.status === 416) {
+      await media.body?.cancel();
+      return new NextResponse(null, { status: 416, headers: { "Content-Range": `bytes */${file.size}` } });
+    }
 
     const inline = INLINE_SAFE.has(file.mime) && request.nextUrl.searchParams.get("download") !== "1";
     const headers: Record<string, string> = {
       "content-type": inline ? file.mime : "application/octet-stream",
       "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
-      // Files never change once uploaded; let the browser keep them.
-      "cache-control": "private, max-age=86400, immutable",
+      "cache-control": "private, no-store",
+      "accept-ranges": "bytes",
       "x-content-type-options": "nosniff",
-      "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src data:; media-src 'self'",
+      "content-security-policy": "frame-ancestors 'none'; sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src data:; media-src 'self'",
     };
-    if (file.size) headers["content-length"] = String(file.size);
-    return new NextResponse(await downloadFromDrive(fileId), { headers });
+    const contentRange = media.headers.get("content-range");
+    if (media.status === 206 && contentRange) headers["content-range"] = contentRange;
+    const length = media.headers.get("content-length");
+    if (length && !media.headers.has("content-encoding")) headers["content-length"] = length;
+    return new NextResponse(media.body, { headers, status: media.status });
   } catch {
     return new NextResponse(null, { status: 502 });
   }

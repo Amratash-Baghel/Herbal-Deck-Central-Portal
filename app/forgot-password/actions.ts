@@ -1,6 +1,6 @@
 "use server";
 
-import { headers } from "next/headers";
+
 import { createClient } from "@/lib/supabase/server";
 
 export interface ResetRequestState {
@@ -34,10 +34,9 @@ export async function requestPasswordReset(
   // forwards to `/reset-password`). The origin is derived from the request so it
   // works on both localhost and the deployed domain. This URL must be added to
   // Supabase → Auth → URL Configuration → Redirect URLs.
-  const hdrs = await headers();
-  const host = hdrs.get("host");
-  const proto = hdrs.get("x-forwarded-proto") ?? "https";
-  const origin = hdrs.get("origin") ?? (host ? `${proto}://${host}` : "");
+  const origin = process.env.PORTAL_ORIGIN ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` :
+      process.env.NODE_ENV === "development" ? "http://localhost:3000" : "");
   const redirectTo = origin
     ? `${origin}/auth/confirm?next=/reset-password`
     : undefined;

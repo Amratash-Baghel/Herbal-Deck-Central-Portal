@@ -8,7 +8,8 @@ export async function chatParticipant(conversationId: string): Promise<string | 
   if (!userId) return null;
   const { data: row } = await supabase
     .from("conversation_participants")
-    .select("conversation_id")
+    .select("conversation_id, profiles!inner(id)")
+    .is("profiles.deactivated_at", null)
     .eq("conversation_id", conversationId)
     .eq("profile_id", userId)
     .maybeSingle();

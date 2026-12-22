@@ -152,7 +152,7 @@ export function PostInvoiceForm({
             id="file"
             name="file"
             type="file"
-            accept="application/pdf,image/*"
+            accept="application/pdf,image/png,image/jpeg,image/webp"
             className="text-sm file:mr-3 file:rounded-lg file:border file:bg-background file:px-3 file:py-1.5 file:text-xs file:font-medium"
           />
         </div>

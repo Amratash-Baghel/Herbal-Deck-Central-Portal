@@ -8,6 +8,9 @@ import { NotificationsProvider } from "@/components/notifications/notifications-
 import { NotificationToaster } from "@/components/notifications/notification-toaster";
 import { DashboardMain } from "@/components/dashboard-main";
 import { ShellToolbar } from "@/components/shell-toolbar";
+import { ShellStatsProvider } from "@/components/shell-stats";
+import { loadShellStats, type ShellScope } from "@/lib/shell-stats";
+import { localDateISO } from "@/lib/time";
 import { time } from "@/lib/perf";
 import type { Notification } from "@/lib/types";
 
@@ -30,14 +33,24 @@ export default async function DashboardLayout({
   if (!access) redirect("/login");
 
   const supabase = await createClient();
-  const { data: notifications } = await time("layout:notifications", () =>
+  // Not awaited: the shell and the page don't wait for the bell. The rows stream
+  // in and are merged with whatever has arrived live by then.
+  const notifications = time("layout:notifications", () =>
     supabase
       .from("notifications")
-      .select("id, type, title, body, link, data, read_at, created_at")
+      .select("id, recipient_id, type, title, body, link, data, read_at, created_at")
       .eq("recipient_id", access.profile.id)
       .order("created_at", { ascending: false })
       .limit(30),
-  );
+  ).then(({ data }) => (data ?? []) as Notification[], () => []);
+
+  // The Tasks badge, "In today" and the chat preview: streamed the same way.
+  const scope: ShellScope = {
+    me: access.profile.id,
+    allTasks: access.isAdmin,
+    attendance: access.canManageUsers ? "all" : access.isTeamLead ? access.departmentIds : null,
+  };
+  const stats = time("layout:shell", () => loadShellStats(supabase, scope, localDateISO())).catch(() => null);
 
   // Passive activity ("attendance") logging. Runs AFTER the response is sent
   // via after(), so it adds no latency to the page. record_activity() keys off
@@ -54,10 +67,8 @@ export default async function DashboardLayout({
   });
 
   return (
-    <NotificationsProvider
-      userId={access.profile.id}
-      initial={(notifications ?? []) as Notification[]}
-    >
+    <NotificationsProvider key={access.profile.id} userId={access.profile.id} initial={notifications}>
+      <ShellStatsProvider scope={scope} initial={stats}>
       <div className="s23-page">
         {/* The Studio 23 glass frame: sidebar + page. It is scaled with the
             window by --s23-zoom (see DashboardMain). The page area is a grid
@@ -75,6 +86,7 @@ export default async function DashboardLayout({
         </div>
         <NotificationToaster />
       </div>
+      </ShellStatsProvider>
     </NotificationsProvider>
   );
 }

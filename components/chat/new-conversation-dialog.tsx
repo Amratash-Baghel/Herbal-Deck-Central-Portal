@@ -33,7 +33,7 @@ export function NewConversationDialog({
       directory
         .filter((p) => p.active && p.id !== meId)
         .filter((p) =>
-          `${p.name} ${p.email}`.toLowerCase().includes(query.trim().toLowerCase()),
+          `${p.name} ${p.email ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()),
         ),
     [directory, meId, query],
   );

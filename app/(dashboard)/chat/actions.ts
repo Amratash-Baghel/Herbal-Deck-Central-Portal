@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyUsers } from "@/lib/notifications";
 import { sanitizeAttachments, type Attachment } from "@/lib/chat-attachments";
 import { previewText } from "@/components/chat/chat-model";
+import { notMigrated } from "@/lib/query";
 import type { Message } from "@/lib/types";
 
 /**
@@ -223,6 +224,15 @@ export async function startDirectMessage(
 
   const supabase = await createClient();
 
+  // One conversation per pair even if both sides start it at once: the database
+  // finds or creates it under a lock (migration 0035).
+  const started = await supabase.rpc("start_dm", { other_id: otherUserId });
+  if (!started.error) return { ok: true, conversationId: started.data as string };
+  if (!notMigrated(started.error)) {
+    return { ok: false, error: "Could not start the chat. That person may no longer be available." };
+  }
+
+  // Until that migration is applied. Two simultaneous starts can still make two.
   // Other person must be an active employee.
   const { data: other } = await supabase
     .from("profiles")
@@ -332,7 +342,7 @@ export async function createGroup(
     .insert(rows);
   if (pErr) return { ok: false, error: pErr.message };
 
-  await notifyUsers(
+  after(() => notifyUsers(
     members.map((recipientId) => ({
       recipientId,
       type: "group_added" as const,
@@ -341,7 +351,7 @@ export async function createGroup(
       link: `/chat?c=${convo.id}`,
       data: { conversationId: convo.id },
     })),
-  );
+  ));
 
   return { ok: true, conversationId: convo.id as string };
 }
@@ -438,7 +448,7 @@ export async function addGroupMembers(
   );
   if (error) return { ok: false, error: error.message };
 
-  await notifyUsers(
+  after(() => notifyUsers(
     toAdd.map((recipientId) => ({
       recipientId,
       type: "group_added" as const,
@@ -447,7 +457,7 @@ export async function addGroupMembers(
       link: `/chat?c=${conversationId}`,
       data: { conversationId },
     })),
-  );
+  ));
 
   return { ok: true };
 }

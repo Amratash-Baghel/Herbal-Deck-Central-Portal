@@ -132,8 +132,8 @@ export default async function TasksPage() {
   return (
     <>
       <PageHeader
-        title="My Board"
-        description="Your tasks as sticky notes — add one, drag it across, get it done."
+        title="Tasks"
+        description="Your tasks as sticky notes: add one, drag it across, get it done."
         action={
           // Everyone who files an EOD gets the shortcut — employees, team
           // leads, HR & Management. Owner-level accounts don't file one.

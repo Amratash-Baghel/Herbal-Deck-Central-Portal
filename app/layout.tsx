@@ -1,8 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Urbanist } from "next/font/google";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { LEGACY_THEMES } from "@/lib/themes";
-import { SceneCycler } from "@/components/scene-cycler";
 import "./globals.css";
 
 const urbanist = Urbanist({
@@ -14,6 +13,9 @@ export const metadata: Metadata = {
   title: "Herbal Deck Portal",
   description: "Internal employee portal for Herbal Deck.",
 };
+
+// The on-screen keyboard shrinks the layout, so the chat composer stays above it.
+export const viewport: Viewport = { interactiveWidget: "resizes-content" };
 
 /**
  * Runs before first paint, so there is no flash of the wrong theme or scale:
@@ -46,8 +48,9 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: initScript }} />
       </head>
       <body className="min-h-full">
-        {/* Calm nature photos, pre-baked per theme (no CSS filter), cross-fading over time. */}
-        <SceneCycler />
+        {/* The design's beach and dunes photo, pre-baked per theme (no CSS filter). */}
+        <div aria-hidden="true" className="s23-scene s23-scene-light" />
+        <div aria-hidden="true" className="s23-scene s23-scene-dark" />
         {children}
         <SpeedInsights />
       </body>

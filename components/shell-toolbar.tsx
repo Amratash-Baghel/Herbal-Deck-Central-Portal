@@ -3,7 +3,8 @@
 import { useSyncExternalStore } from "react";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { ClockIcon, ReportingIcon } from "@/components/icons";
+import { useShellStats } from "@/components/shell-stats";
+import { ClockIcon, ReportingIcon, UsersIcon } from "@/components/icons";
 import { TZ, WORK_END_MIN } from "@/lib/attendance";
 
 /**
@@ -11,8 +12,8 @@ import { TZ, WORK_END_MIN } from "@/lib/attendance";
  * end-of-day countdown. Lives in the dashboard shell and sits on the same row as
  * each page's title (see `.s23-main` in globals.css). The clock follows the
  * company timezone and the EOD cut-off is the existing WORK_END_MIN (6:00 PM),
- * both from lib/attendance. Omitted vs the design: the "in today" pill — it
- * needs attendance counts the layout does not load.
+ * both from lib/attendance. "In today" shows only to people who may see
+ * attendance (owners, HR, leads for their departments).
  */
 
 // One shared 1s tick. The server snapshot is 0, so the first (hydrating) render
@@ -61,6 +62,7 @@ function hms(total: number) {
 export function ShellToolbar() {
   const sec = useSyncExternalStore(subscribe, tick, serverTick);
   const now = sec ? istNow(sec) : null;
+  const { stats, attendance } = useShellStats();
 
   return (
     <div data-m="toolbar" className="s23-toolbar flex flex-wrap items-center gap-2 text-foreground">
@@ -68,7 +70,7 @@ export function ShellToolbar() {
         <NotificationBell />
       </div>
 
-      <div className={`${pill} pl-[5px] pr-4`} suppressHydrationWarning>
+      <div className={`s23-clock ${pill} pl-[5px] pr-4`} suppressHydrationWarning>
         <span className={disc}>
           <ClockIcon className="h-4 w-4" />
         </span>
@@ -77,6 +79,20 @@ export function ShellToolbar() {
           <span className="text-xs text-muted-foreground">{now?.date ?? "\u00a0"}</span>
         </span>
       </div>
+
+      {attendance && (
+        <div className={`s23-today ${pill} pl-[5px] pr-4`}>
+          <span className={disc}>
+            <UsersIcon className="h-4 w-4" />
+          </span>
+          <span className="flex flex-col leading-[1.15]">
+            <span className="text-sm font-semibold tabular-nums">
+              {stats?.inToday ?? "–"} / {stats?.staff ?? "–"}
+            </span>
+            <span className="text-xs text-muted-foreground">In today</span>
+          </span>
+        </div>
+      )}
 
       <ThemeToggle />
 

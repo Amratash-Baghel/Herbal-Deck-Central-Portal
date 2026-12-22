@@ -5,8 +5,8 @@
  * image with NO css `filter` (a full-viewport blur filter is what made the
  * theme switch janky).
  *   node scripts/bake-studio23-bg.mjs
- * Sources: scripts/assets/scenes/*.jpg (credits in CREDITS.md there). The scene
- * list the page cycles through is SCENES in components/scene-cycler.tsx.
+ * Sources: scripts/assets/scenes/*.jpg (credits in CREDITS.md there). The
+ * portal shows the approved design's one, dunes (app/globals.css).
  * Resized to 1600px wide (blurred anyway; smaller = cheaper to decode on a switch).
  * Uses `sharp`, which ships with Next.js — no extra dependency.
  */

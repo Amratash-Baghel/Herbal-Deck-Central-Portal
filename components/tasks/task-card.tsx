@@ -1,9 +1,9 @@
 "use client";
 
 import { memo, useState, type ReactNode } from "react";
-import { noteColor, noteSwatch, deptNoteColor, adjacentStatus } from "@/lib/tasks";
-import { daysUntil, formatDayShort, formatHM, localDateISO } from "@/lib/time";
-import { ChevronLeftIcon, ChevronRightIcon, CalendarIcon } from "@/components/icons";
+import { noteColor, noteSwatch, adjacentStatus } from "@/lib/tasks";
+import { daysUntil, formatDayShort, formatHM } from "@/lib/time";
+import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
 import { PopoverMenu } from "@/components/popover-menu";
 import { RichText } from "@/components/tasks/rich-text";
 import type { Task, TaskStatus } from "@/lib/types";
@@ -18,53 +18,37 @@ function initials(name: string): string {
     .join("");
 }
 
-/** A small initials bubble for the assignee (whose-task identity is carried by
- *  the note's background colour, not a coloured dot). */
 function AssigneeDot({ children }: { children: ReactNode }) {
   return (
-    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-foreground/10 text-[8px] font-bold">
+    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-background ring-2 ring-[var(--badge-color)] text-[10px] font-bold">
       {children}
     </span>
   );
 }
 
-/** A small, stable tilt (deg) derived from the id so the board looks organic. */
-function tiltOf(id: string): number {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
-  return (Math.abs(h) % 5) - 2; // -2..2
-}
-
 function DeadlinePill({ deadline }: { deadline: string | null }) {
   const days = daysUntil(deadline);
-  if (days === null) return null;
+  if (days === null) return <span>No deadline</span>;
   let label: string;
   let tone: string;
   if (days < 0) {
     label = `${-days}d overdue`;
     tone = "text-red-700 dark:text-red-300";
   } else if (days === 0) {
-    label = "Due today";
+    label = "Today";
     tone = "text-amber-700 dark:text-amber-300";
   } else {
-    label = `${days}d left`;
+    label = days === 1 ? "Tomorrow" : `In ${days}d`;
     tone = "text-muted-foreground";
   }
   return (
     <span className={`inline-flex items-center gap-1 text-[11px] font-medium ${tone}`}>
-      <CalendarIcon className="h-3 w-3" />
       {label}
     </span>
   );
 }
 
 /**
- * A sticky-note task card. Tilted, lifts on hover, and carries its state
- * physically: a pin while it's in hand, a red dog-ear when it's overdue, and
- * the department as a corner tag rather than a footer row. Editable cards drag
- * between columns, nudge with the ◀ ▶ controls, and open the full editor —
- * where the creator and the lifecycle timestamps live.
- *
  * Memoised, and its callbacks take the task id rather than closing over it, so
  * the board can hand every card the SAME function objects. A board holds
  * hundreds of notes; without this, any state change on the board (opening the
@@ -82,7 +66,6 @@ export const TaskCard = memo(function TaskCard({
   assigneeNoteColor,
   selectable = false,
   selected = false,
-  faded = false,
   onToggleSelect,
   onOpen,
   onMove,
@@ -104,8 +87,6 @@ export const TaskCard = memo(function TaskCard({
   /** When true, the card is in multi-select mode: clicking toggles selection. */
   selectable?: boolean;
   selected?: boolean;
-  /** Completed on an earlier day — dimmed so it recedes behind live work. */
-  faded?: boolean;
   onToggleSelect?: (taskId: string) => void;
   onOpen: (taskId: string) => void;
   onMove?: (taskId: string, status: TaskStatus) => void;
@@ -113,55 +94,28 @@ export const TaskCard = memo(function TaskCard({
 }) {
   const prev = adjacentStatus(task.status, "prev");
   const next = adjacentStatus(task.status, "next");
-  const tilt = tiltOf(task.id);
+
   const days = daysUntil(task.deadline);
-  // The corner stamp: when it was written, or — once finished — when it was
-  // finished. Today's work shows the time, older work the day.
-  const stampISO =
-    task.status === "done" ? task.completed_at ?? task.created_at : task.created_at;
-  const stamp = `${task.status === "done" ? "✓ " : ""}${
-    localDateISO("Asia/Kolkata", new Date(stampISO)) === todayISO
-      ? formatHM(stampISO)
-      : formatDayShort(stampISO, todayISO)
-  }`;
+  const overdue = task.status !== "done" && days !== null && days < 0;
   const [dragging, setDragging] = useState(false);
-  // Set on drag end so the note bounces as it settles; cleared by the animation.
-  const [settling, setSettling] = useState(false);
+
 
   return (
     <div
       draggable={editable && !!onMove && !selectable}
       onDragStart={(e) => {
-        e.dataTransfer.setData("text/plain", task.id);
+        e.dataTransfer.setData("application/x-studio-task", task.id);
         e.dataTransfer.effectAllowed = "move";
         setDragging(true);
       }}
-      onDragEnd={() => {
-        setDragging(false);
-        setSettling(true);
-      }}
-      onAnimationEnd={() => setSettling(false)}
-      style={{ transform: `rotate(${tilt}deg)` }}
-      className={`group note border p-3 ${noteColor(
-        task.color,
-        assigneeNoteColor,
-        deptSlug,
-      )} ${dragging ? "is-dragging" : ""} ${settling ? "note-settle" : ""} ${
+      onDragEnd={() => setDragging(false)}
+      data-task-card={task.id}
+      title={`Created ${formatDayShort(task.created_at, todayISO)}, ${formatHM(task.created_at)}`}
+      style={{ "--badge-color": noteSwatch(noteColor(task.color, assigneeNoteColor, deptSlug)) } as React.CSSProperties}
+      className={`group note select-none border p-3.5 ${overdue ? "is-overdue" : ""} ${dragging ? "is-dragging" : ""} ${
         editable && !selectable ? "cursor-grab active:cursor-grabbing" : ""
-      } ${selected ? "ring-2 ring-primary" : ""} ${
-        faded ? "opacity-70 saturate-50 hover:opacity-100 hover:saturate-100" : ""
-      }`}
+      } ${selected ? "ring-2 ring-primary" : ""}`}
     >
-      {/* Department: a corner tag instead of a whole footer line. */}
-      <span
-        className="note-tag"
-        style={{ background: noteSwatch(deptNoteColor(deptSlug)) }}
-        aria-hidden="true"
-      />
-      <span className="note-tagname">{deptName}</span>
-      {task.status === "in_progress" && <span className="note-pin" aria-hidden="true" />}
-      {days !== null && days < 0 && <span className="note-dogear" aria-hidden="true" />}
-
       {selectable && (
         <input
           type="checkbox"
@@ -176,7 +130,8 @@ export const TaskCard = memo(function TaskCard({
         onClick={() => (selectable ? onToggleSelect?.(task.id) : onOpen(task.id))}
         className={`block w-full text-left text-foreground ${selectable ? "pl-6" : ""}`}
       >
-        <p className="text-sm font-semibold leading-snug">{task.title}</p>
+        <span className="mb-2 block text-xs font-semibold text-muted-foreground">{deptName}</span>
+        <p className="text-[15px] font-medium leading-[1.35]">{task.title}</p>
         {task.description && (
           <RichText
             html={task.description}
@@ -185,17 +140,12 @@ export const TaskCard = memo(function TaskCard({
         )}
       </button>
 
-      {/* One meta line. The nudges float over its right end, so leave room. */}
-      <div
-        className={`note-meta mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-foreground/80 ${
-          editable && onMove ? "pr-11" : ""
-        }`}
-      >
+      <div className="note-meta mt-2 flex flex-wrap items-center gap-1.5 text-xs text-foreground/75">
         {editable && onAssign && assignable ? (
           <PopoverMenu
             ariaLabel="Assign to"
             width={192}
-            buttonClassName="inline-flex items-center gap-1 rounded-md border border-foreground/15 bg-foreground/5 px-1.5 py-0.5 text-[11px] font-medium transition hover:bg-foreground/10"
+            buttonClassName="inline-flex items-center gap-1 rounded-full pr-1 text-xs font-medium transition hover:bg-foreground/10"
             button={
               <>
                 <AssigneeDot>
@@ -248,24 +198,13 @@ export const TaskCard = memo(function TaskCard({
             via {viaNames}
           </span>
         )}
-        <DeadlinePill deadline={task.deadline} />
+        <span className="note-due ml-auto text-xs">
+          {task.status === "done" ? "Done" : <DeadlinePill deadline={task.deadline} />}
+        </span>
       </div>
 
-      <span
-        title={`Created ${formatDayShort(task.created_at, todayISO)}, ${formatHM(task.created_at)}${
-          task.completed_at
-            ? ` · Done ${formatDayShort(task.completed_at, todayISO)}, ${formatHM(task.completed_at)}`
-            : ""
-        }`}
-        className={`pointer-events-none absolute bottom-1.5 text-[10px] tabular-nums text-foreground/45 ${
-          days !== null && days < 0 ? "right-7" : "right-2"
-        } ${editable && onMove ? "transition-opacity group-hover:opacity-0" : ""}`}
-      >
-        {stamp}
-      </span>
-
       {editable && onMove && (
-        <span className="note-nudge absolute bottom-1.5 right-1.5 flex gap-0.5">
+        <span className="note-nudge absolute bottom-3 right-3 bg-inherit flex gap-0.5">
           {prev && (
             <button
               type="button"

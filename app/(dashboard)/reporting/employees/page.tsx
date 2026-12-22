@@ -1,4 +1,4 @@
-import { getUserAccess } from "@/lib/auth";
+import { requireReportViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -19,9 +19,9 @@ const ROSTER_WINDOW_DAYS = 30;
  * team leads see only their own department(s).
  */
 export default async function EmployeeReviewsPage() {
-  const access = await getUserAccess();
+  const access = await requireReportViewer();
   const scopeDeptIds =
-    access && !access.canManageUsers ? new Set(access.departmentIds) : null;
+    !access.canManageUsers ? new Set(access.departmentIds) : null;
   const supabase = await createClient();
 
   const sinceTs = isoDaysAgo(ROSTER_WINDOW_DAYS);

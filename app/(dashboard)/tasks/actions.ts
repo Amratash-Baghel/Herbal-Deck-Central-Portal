@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import { validEodNote, writeEod } from "@/lib/eod";
 import { getUserAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { notifyUsers } from "@/lib/notifications";
@@ -433,9 +434,10 @@ export interface BulkResult {
 }
 
 /**
- * Move several tasks to a column at once. Each task is checked individually
- * (the move trigger enforces assignee/manager rights), so tasks the caller can't
- * move are skipped rather than failing the whole batch.
+ * Move several tasks to a column with one update. Who may move a task is part of
+ * the update's own filter (the same rule as moveTask and the database trigger),
+ * so it is decided when the row is written: tasks the caller can't move are
+ * skipped, while a database error fails the batch and says so.
  */
 export async function bulkMoveTasks(
   taskIds: string[],
@@ -445,36 +447,22 @@ export async function bulkMoveTasks(
   if (!access) return { ok: false, error: "You are not signed in." };
   const ids = [...new Set(taskIds)].filter(Boolean);
   if (ids.length === 0) return { ok: false, error: "Nothing selected." };
+  if (ids.length > 200) return { ok: false, error: "Move up to 200 tasks at a time." };
 
   const supabase = await createClient();
-  const { data: current } = await supabase
-    .from("tasks")
-    .select("id, assigned_to")
-    .in("id", ids);
-
-  const movable = (current ?? []).filter(
-    (t) =>
-      access.canManageUsers ||
-      t.assigned_to === null ||
-      t.assigned_to === access.profile.id,
-  );
-
-  // Independent row updates: a few at a time rather than one round trip each
-  // (still bounded, so a big selection doesn't flood the database pool).
-  const updated: Task[] = [];
-  for (let i = 0; i < movable.length; i += 5) {
-    const results = await Promise.all(
-      movable
-        .slice(i, i + 5)
-        .map((t) =>
-          supabase.from("tasks").update({ status }).eq("id", t.id).select("*").single(),
-        ),
-    );
-    for (const { data } of results) if (data) updated.push(data as Task);
+  let update = supabase.from("tasks").update({ status }).in("id", ids);
+  if (!access.canManageUsers) {
+    const mine = ["assigned_to.is.null", `assigned_to.eq.${access.profile.id}`];
+    if (access.isTeamLead && access.departmentIds.length > 0) {
+      mine.push(`department_id.in.(${access.departmentIds.join(",")})`);
+    }
+    update = update.or(mine.join(","));
   }
+  const { data, error } = await update.select("*");
+  if (error) return { ok: false, error: "Could not move the tasks. Nothing was changed; try again." };
 
   revalidatePath("/tasks");
-  return { ok: true, tasks: updated, skipped: ids.length - updated.length };
+  return { ok: true, tasks: data as Task[], skipped: ids.length - data.length };
 }
 
 /**
@@ -527,49 +515,18 @@ export async function deleteTask(taskId: string): Promise<ActionResult> {
  * optional note. Upserts the single row per employee per day.
  */
 export async function saveEodNote(note: string): Promise<ActionResult> {
+  if (!validEodNote(note)) return { ok: false, error: "Use a note of up to 10,000 characters." };
   const access = await getUserAccess();
-  if (!access) return { ok: false, error: "You are not signed in." };
+  if (!access || access.isAdmin) return { ok: false, error: "An active employee account is required." };
 
-  const supabase = await createClient();
-  const today = localDateISO();
-
-  const [{ data: summary }, { count: pendingWithDeadline }] = await Promise.all([
-    // Snapshot the counts from the activity log via the SECURITY DEFINER helper.
-    supabase.rpc("eod_summary", {
-      emp: access.profile.id,
-      d: today,
-    }),
-    // The live "pending" tile counts all outstanding tasks, but a finalised EOD
-    // report only records pending work that has a deadline — undated pending
-    // tasks aren't a same-day concern and shouldn't clutter the historical record.
-    supabase
-      .from("tasks")
-      .select("id", { count: "exact", head: true })
-      .eq("assigned_to", access.profile.id)
-      .neq("status", "done")
-      .eq("archived", false)
-      .not("deadline", "is", null),
-  ]);
-
-  const snapshot = {
-    ...((summary as Record<string, unknown>) ?? {}),
-    pending: pendingWithDeadline ?? 0,
-  };
-
-  // Admins + HR are notified by a database trigger on eod_reports INSERT
-  // (see migration 0014) — reliable regardless of the service-role env var.
-  const { error } = await supabase.from("eod_reports").upsert(
-    {
-      employee_id: access.profile.id,
-      report_date: today,
-      auto_summary: snapshot,
-      manual_note: note.trim() || null,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "employee_id,report_date" },
+  const ok = await writeEod(
+    await createClient(), access.profile.id, localDateISO(), note,
+    process.env.EOD_ATOMIC_SAVE === "true",
   );
-
-  if (error) return { ok: false, error: error.message };
+  if (!ok) {
+    console.error("EOD save could not be confirmed");
+    return { ok: false, error: "Could not confirm your report. Please try again." };
+  }
 
   revalidatePath("/tasks/reports");
   revalidatePath("/reporting");

@@ -1,6 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Logo } from "@/components/logo";
-import { ScenePhoto } from "@/components/scene-cycler";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 /**
@@ -27,7 +26,7 @@ export function AuthShell({
       <div className="s23-glass s23-auth">
         <aside className="s23-auth-photo s23-auth-in p-8 text-white" aria-hidden="true">
           <div className="s23-auth-settle absolute inset-0 -z-10">
-            <ScenePhoto />
+            <div className="absolute inset-0 bg-[url(/studio23/scenes/dunes-sharp.jpg)] bg-cover bg-[position:64%_center]" />
           </div>
           <Logo width={164} />
           <div className="max-w-[300px]">

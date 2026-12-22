@@ -27,6 +27,6 @@ export async function time<T>(label: string, fn: () => PromiseLike<T>): Promise<
     const ms = Math.round(performance.now() - start);
     const line = `[perf] ${label} — ${ms}ms`;
     if (ms >= SLOW_MS) console.warn(line);
-    else console.log(line);
+    else if (process.env.NODE_ENV !== "production") console.log(line);
   }
 }

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { SplitText } from "@/components/split-text";
 
 /**
  * Consistent page heading used across portal pages: a title and an optional
@@ -27,22 +28,7 @@ export function PageHeader({
           data-split
           className="m-0 text-2xl font-medium leading-[1.1] tracking-[-0.025em] md:text-[32px]"
         >
-          {title.split(" ").map((word, w) => (
-            <span key={w}>
-              <span
-                aria-hidden="true"
-                className="inline-block overflow-hidden whitespace-nowrap align-top"
-                style={{ paddingBottom: ".14em", marginBottom: "-.14em" }}
-              >
-                {Array.from(word).map((c, i) => (
-                  <span key={i} data-ch className="inline-block">
-                    {c}
-                  </span>
-                ))}
-              </span>
-              <span className="inline-block w-[.27em]" />
-            </span>
-          ))}
+          <SplitText text={title} />
         </h1>
         {description && (
           <p data-m="sub" className="m-0 max-w-2xl text-sm text-muted-foreground">

@@ -24,8 +24,8 @@ export function Logo({ width = 156, className = "" }: { width?: number; classNam
         aria-hidden="true"
         width={width}
         height={height}
-        className={`hidden dark:block ${className}`}
-        style={{ width, height: "auto" }}
+        className={`hidden object-cover object-top dark:block ${className}`}
+        style={{ width, aspectRatio: "2160 / 933.2", height: "auto" }}
       />
     </>
   );

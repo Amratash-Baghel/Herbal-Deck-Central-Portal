@@ -19,10 +19,10 @@
  */
 const formatters = new Map<string, Intl.DateTimeFormat>();
 export function dateFormat(
-  locale?: string,
+  locale = "en-IN", // fixed, so the server and the browser print the same text
   options?: Intl.DateTimeFormatOptions,
 ): Intl.DateTimeFormat {
-  const key = `${locale ?? ""}|${options ? JSON.stringify(options) : ""}`;
+  const key = `${locale}|${options ? JSON.stringify(options) : ""}`;
   let f = formatters.get(key);
   if (!f) {
     f = new Intl.DateTimeFormat(locale, options);
@@ -43,7 +43,7 @@ export function timeAgo(iso: string): string {
   if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d`;
-  return dateFormat().format(new Date(iso));
+  return dateFormat(undefined, { timeZone: "Asia/Kolkata" }).format(new Date(iso));
 }
 
 /** ISO timestamp for N days before now (UTC). Kept here so Server Components

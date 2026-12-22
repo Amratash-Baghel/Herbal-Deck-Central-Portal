@@ -1,12 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { extOf } from "@/lib/chat-attachments";
-import { driveConfigured, shareUploadedFile } from "@/lib/google-drive";
+import { driveConfigured, verifyUploadedFile } from "@/lib/google-drive";
 import { chatParticipant } from "../participant";
 
 /**
  * Finish a large upload: POST { conversationId, fileId } → { path, name, size, mime }.
- * Confirms the file in Drive was uploaded by this user for this chat, then
- * turns on its secret link so chat members can open it from Google.
+ * Confirms ownership and conversation membership. Files stay private.
  */
 export async function POST(request: NextRequest) {
   if (!driveConfigured()) return NextResponse.json({ error: "File storage is not configured." }, { status: 503 });
@@ -21,7 +20,7 @@ export async function POST(request: NextRequest) {
   if (!userId) return NextResponse.json({ error: "You are not in this conversation." }, { status: 403 });
 
   try {
-    const file = await shareUploadedFile(fileId, conversationId, userId);
+    const file = await verifyUploadedFile(fileId, conversationId, userId);
     if (!file) return NextResponse.json({ error: "That upload doesn't belong to this chat." }, { status: 403 });
     const ext = extOf(file.name);
     const safeExt = /^[a-z0-9]{1,10}$/.test(ext) ? ext : "bin";
@@ -32,6 +31,6 @@ export async function POST(request: NextRequest) {
       mime: file.mime,
     });
   } catch {
-    return NextResponse.json({ error: "Upload finished, but the file couldn't be shared. Please try again." }, { status: 502 });
+    return NextResponse.json({ error: "Upload finished, but the file couldn't be verified. Please try again." }, { status: 502 });
   }
 }

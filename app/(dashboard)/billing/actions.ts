@@ -2,23 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { getUserAccess, requireBillingManager, signaturePath } from "@/lib/auth";
+import { getUserAccess, requireBillingManager, signaturePath, verifyOperator } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyUsers, getManagementUserIds } from "@/lib/notifications";
 import { formatMoney, type CurrencyCode } from "@/lib/money";
 
-/** Matches the `invoices` / `payment-proofs` bucket limits (migration 0031). */
-const MAX_BILLING_FILE_BYTES = 6 * 1024 * 1024;
-
-/** Why a billing upload would be refused, or null if it's acceptable. Checked
- *  before anything is written, so a bad file never leaves a half-done invoice. */
-function billingFileProblem(file: File): string | null {
-  const okType = file.type.startsWith("image/") || file.type === "application/pdf";
-  if (!okType) return "The file must be a PDF or an image.";
-  if (file.size > MAX_BILLING_FILE_BYTES) return "The file must be 6 MB or smaller.";
-  return null;
-}
+import { billingExtensions, billingFileProblem, invoiceId } from "@/lib/billing-file";
 
 export interface PostInvoiceState {
   error: string | null;
@@ -56,7 +46,7 @@ export async function createPostedInvoice(
   }
   const hasFile = file instanceof File && file.size > 0;
   if (hasFile) {
-    const problem = billingFileProblem(file);
+    const problem = await billingFileProblem(file);
     if (problem) return { error: problem, success: null };
   }
 
@@ -93,7 +83,7 @@ export async function createPostedInvoice(
   let attachFailed = false;
   if (hasFile) {
     const admin = createAdminClient();
-    const ext = file.name.split(".").pop()?.toLowerCase() || "pdf";
+    const ext = billingExtensions[file.type];
     const path = `${inserted.id}/source-${Date.now()}.${ext}`;
     const bytes = Buffer.from(await file.arrayBuffer());
     const { error: upErr } = await admin.storage
@@ -167,17 +157,17 @@ export async function clearInvoice(
 ): Promise<ClearState> {
   const access = await requireBillingManager();
   const id = String(formData.get("invoice_id") ?? "");
-  if (!id) return { error: "Missing invoice.", success: null };
+  if (!invoiceId.test(id)) return { error: "Missing invoice.", success: null };
 
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) {
     return { error: "Payment proof is required to clear an invoice.", success: null };
   }
-  const problem = billingFileProblem(file);
+  const problem = await billingFileProblem(file);
   if (problem) return { error: `Payment proof: ${problem.charAt(0).toLowerCase()}${problem.slice(1)}`, success: null };
 
   const admin = createAdminClient();
-  const ext = file.name.split(".").pop()?.toLowerCase() || "pdf";
+  const ext = billingExtensions[file.type];
   const path = `${id}/proof-${Date.now()}.${ext}`;
   const bytes = Buffer.from(await file.arrayBuffer());
   const { error: upErr } = await admin.storage
@@ -231,14 +221,14 @@ export async function uploadSignedInvoice(
   await requireBillingManager();
   const id = String(formData.get("invoice_id") ?? "");
   const file = formData.get("file");
-  if (!id || !(file instanceof File) || file.size === 0) {
+  if (!invoiceId.test(id) || !(file instanceof File) || file.size === 0) {
     return { error: "Choose a file to upload.", success: null };
   }
-  const problem = billingFileProblem(file);
+  const problem = await billingFileProblem(file);
   if (problem) return { error: problem, success: null };
 
   const admin = createAdminClient();
-  const ext = file.name.split(".").pop()?.toLowerCase() || "pdf";
+  const ext = billingExtensions[file.type];
   const path = `${id}/signed-${Date.now()}.${ext}`;
   const bytes = Buffer.from(await file.arrayBuffer());
   const { error } = await admin.storage.from("invoices").upload(path, bytes, {
@@ -264,15 +254,18 @@ export async function saveInvoiceSignature(
   formData: FormData,
 ): Promise<{ error: string | null }> {
   const access = await getUserAccess();
-  if (!access?.canSignInvoices) return { error: "You cannot sign invoices." };
+  if (!access?.canSignInvoices || !(await verifyOperator(access.profile.id))) return { error: "You cannot sign invoices." };
 
   const id = String(formData.get("invoice_id") ?? "");
   const file = formData.get("signature");
-  if (!id || !(file instanceof File) || file.size === 0) {
+  if (!invoiceId.test(id) || !(file instanceof File) || file.size === 0) {
     return { error: "Nothing to save — draw a signature first." };
   }
 
   const admin = createAdminClient();
+  if (file.type !== "image/png" || await billingFileProblem(file)) {
+    return { error: "Use a valid PNG signature." };
+  }
   const bytes = Buffer.from(await file.arrayBuffer());
   const { error } = await admin.storage
     .from("invoices")

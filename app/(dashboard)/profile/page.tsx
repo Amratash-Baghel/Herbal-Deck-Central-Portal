@@ -41,7 +41,8 @@ export default async function ProfilePage() {
     .map((d) => d.name);
 
   const name = profile.full_name || profile.email;
-  const joined = new Date(profile.created_at).toLocaleDateString(undefined, {
+  const joined = new Date(profile.created_at).toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
     day: "numeric",
     month: "long",
     year: "numeric",

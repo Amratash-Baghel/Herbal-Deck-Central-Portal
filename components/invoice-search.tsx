@@ -3,10 +3,10 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 /**
- * Search box for the clearing dashboard. Updates the `q` query param (keeping
+ * Search box for the invoice lists. Updates the `q` query param (keeping
  * the other filters) so the server component can filter on it.
  */
-export function InvoiceSearch() {
+export function InvoiceSearch({ placeholder = "Search provider, number, or reason…" }: { placeholder?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -17,6 +17,7 @@ export function InvoiceSearch() {
     const trimmed = q.trim();
     if (trimmed) next.set("q", trimmed);
     else next.delete("q");
+    next.delete("page");
     router.push(`${pathname}?${next.toString()}`);
   }
 
@@ -32,7 +33,8 @@ export function InvoiceSearch() {
         key={current}
         name="q"
         defaultValue={current}
-        placeholder="Search provider, number, or reason…"
+        placeholder={placeholder}
+        aria-label="Search invoices"
         className="w-full rounded-xl border bg-background px-3 py-2 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ring sm:w-72"
       />
       <button

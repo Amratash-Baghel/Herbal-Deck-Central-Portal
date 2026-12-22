@@ -1,9 +1,9 @@
 /* Shared chat presentation: identity, rhythm and responsive composition. */
 .cp-page { container-type:inline-size; --cp-soft:color-mix(in srgb,var(--foreground) 70%,var(--card)); --chat-line:color-mix(in srgb,var(--foreground) 10%,var(--card)); }
-.cp-action-menu { --cp-soft:var(--muted-foreground); color:var(--foreground); position:fixed!important; margin:0; max-height:calc(100dvh - 24px); overflow:auto; }
+.cp-action-menu { --cp-soft:var(--muted-foreground); color:var(--foreground); position:fixed!important; margin:0; max-height:calc((100dvh - 24px) / var(--s23-zoom,1)); overflow:auto; }
 .cp-action-menu::backdrop { background:#0003; }
 .cp-action-menu .cp-emoji button { min-height:40px; }
-main.cp-public,main.chat-page-frame { padding:20px 24px 18px!important; }
+main.cp-public { padding:20px 24px 18px!important; }
 .cp-page-heading { margin-bottom:9px; min-height:38px; }
 .cp-page-heading h1 { gap:10px; font-size:23px; font-weight:650; letter-spacing:-.7px; }
 .cp-brand-mark { width:31px; height:31px; border-radius:10px; background:var(--primary); color:var(--primary-foreground); display:grid; place-items:center; }
@@ -166,15 +166,14 @@ main.cp-public,main.chat-page-frame { padding:20px 24px 18px!important; }
   .cp-body { font-size:14px; }
   .cp-composer-wrap { padding:10px; }
   .cp-composer textarea { font-size:16px; }
+  .cp-composer textarea::placeholder { white-space:nowrap; } /* one line: a wrapped name was cut in half */
   .cp-composer-hint { font-size:10px; }
   .cp-composer-hint>span:last-child { display:none; }
   .cp-filters button { min-height:40px; }
 }
 @media(max-width:767px) {
   main.cp-public { padding:14px 10px 10px!important; }
-  main.chat-page-frame { padding:72px 10px 10px!important; }
   .cp-public .cp-workspace { height:calc(100dvh - 112px); }
-  .chat-page-frame .cp-workspace { height:calc(100dvh - 170px); }
   .cp-page-heading h1 { font-size:17px; gap:8px; }
   .cp-brand-mark { width:28px; height:28px; }
   .cp-heading-controls { gap:6px; }
@@ -192,3 +191,31 @@ main.cp-public,main.chat-page-frame { padding:20px 24px 18px!important; }
 .cp-group-controls select { width:100%; border:1px solid var(--border); background:var(--background); border-radius:10px; padding:10px; }
 .cp-group-controls button { min-height:44px; font-size:12px; }
 @media(max-width:480px) { .cp-profile-link span:last-child { display:none; } .cp-profile-link { padding:6px; } }
+
+/* In the portal shell the page is exactly one viewport tall and the workspace
+ * takes whatever the header and toolbar leave, however they wrap. The list and
+ * the message pane scroll on their own; the page doesn't. No viewport maths, so
+ * the frame's zoom needs no correction. */
+.s23-page:has(>.s23-frame>.chat-page-frame) { display:flex; flex-direction:column; height:100dvh; min-height:560px; }
+.s23-page>.s23-frame:has(>.chat-page-frame) { flex:1; width:100%; min-height:0; }
+.s23-frame:has(>.chat-page-frame)>.s23-side { min-height:0; overflow-y:auto; scrollbar-width:thin; }
+.chat-page-frame { align-content:stretch; grid-template-rows:auto minmax(340px,1fr); padding-bottom:0; }
+.chat-page-frame>.cp-page,.chat-page-frame>.route-skeleton { min-height:0; display:flex; flex-direction:column; }
+.chat-page-frame .cp-workspace { flex:1 1 0; height:0; min-height:0; grid-template-rows:minmax(0,1fr); }
+.chat-page-frame>.s23-ph,.chat-page-frame>.s23-toolbar { margin-bottom:14px; }
+.chat-page-frame .cp-profile-link { background:var(--card); }
+@media(max-width:1359px) { .chat-page-frame { grid-template-rows:auto auto minmax(340px,1fr); } }
+@media(max-width:767px) {
+  /* The open menu can be taller than the screen, so here the page may grow. */
+  .s23-page:has(>.s23-frame>.chat-page-frame) { height:auto; min-height:100dvh; }
+  .s23-frame:has(>.chat-page-frame) { gap:6px; }
+  .s23-frame:has(>.chat-page-frame)>.s23-side { padding-top:10px; padding-bottom:0; }
+  .chat-page-frame { padding-top:4px; }
+  .chat-page-frame>.s23-ph,.chat-page-frame>.s23-toolbar { margin-bottom:8px; }
+  .chat-page-frame .s23-clock { display:none; } /* the phone has its own */
+}
+/* On-screen keyboard (or a landscape phone) with a thread open: the thread gets the room. */
+@media(max-width:767px) and (max-height:600px) {
+  .chat-page-frame:has(.cp-thread-open)>.s23-ph,.chat-page-frame:has(.cp-thread-open)>.s23-toolbar { display:none; }
+  .chat-page-frame { grid-template-rows:minmax(240px,1fr); }
+}
