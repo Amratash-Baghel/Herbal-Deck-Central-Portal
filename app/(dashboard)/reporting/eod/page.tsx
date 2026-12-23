@@ -1,15 +1,21 @@
 import { requireReportViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/page-header";
-import { EodList, type EodListPerson } from "@/components/reporting/eod-list";
+import { EodList } from "@/components/reporting/eod-list";
 import { time } from "@/lib/perf";
+import { loadReportPeople } from "@/lib/report-scope";
 import type { DeptRef } from "@/components/tasks/types";
 import type { EodReport } from "@/lib/types";
 
-type ProfileRow = { id: string; full_name: string | null; email: string };
+/** A real calendar day. Anything else in the link is ignored. */
+const isDay = (s: unknown): s is string =>
+  typeof s === "string" &&
+  /^\d{4}-\d{2}-\d{2}$/.test(s) &&
+  new Date(`${s}T00:00:00Z`).toJSON()?.slice(0, 10) === s;
 
 /**
- * EOD Reports — the full submitted-report history (admins + HR & Management),
+ * EOD Reports — the full submitted-report history (admins + HR & Management,
+ * and team leads for their own departments),
  * filterable by employee, department, and date range. Each report opens to show
  * the manual note plus that day's task timeline with exact timestamps. A
  * ?employee=&date= link (e.g. from the Team Overview) pre-selects and opens
@@ -22,61 +28,55 @@ export default async function EodReportsPage({
 }) {
   const { employee, date } = await searchParams;
   const access = await requireReportViewer();
-  const scopeDeptIds =
-    !access.canManageUsers ? new Set(access.departmentIds) : null;
   const supabase = await createClient();
+  const day = isDay(date) ? date : "";
+  const reportRows = () => supabase.from("eod_reports").select("*");
 
-  const [{ data: reports }, { data: profs }, { data: membs }, { data: depts }] =
-    await time("reporting/eod:queries", () =>
-      Promise.all([
-        supabase
-          .from("eod_reports")
-          .select("*")
-          .order("report_date", { ascending: false })
-          .order("created_at", { ascending: false })
-          .limit(300),
-        supabase
-          .from("profiles")
-          .select("id, full_name, email")
-          .is("deactivated_at", null)
-          .order("full_name", { nullsFirst: false }),
-        supabase.from("profile_departments").select("profile_id, department_id"),
-        supabase.from("departments").select("id, name, slug").order("name"),
-      ]),
+  const [recent, linked, people, { data: depts }] = await time("reporting/eod:queries", () =>
+    Promise.all([
+      reportRows()
+        .order("report_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(300),
+      // A linked day can be older than the latest 300 reports.
+      day ? reportRows().eq("report_date", day).order("created_at", { ascending: false }) : { data: [], error: null },
+      loadReportPeople(supabase, access),
+      supabase.from("departments").select("id, name, slug").order("name"),
+    ]),
+  );
+
+  const header = (
+    <PageHeader
+      title="EOD Reports"
+      description="Every submitted end-of-day report — open one to see the full day's activity."
+    />
+  );
+  if (recent.error || linked.error || people === "unavailable") {
+    return (
+      <>
+        {header}
+        <p role="status" className="rounded-xl border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+          Couldn’t load the reports. Refresh to try again.
+        </p>
+      </>
     );
-
-  const deptIdsByPerson = new Map<string, string[]>();
-  for (const m of (membs ?? []) as { profile_id: string; department_id: string }[]) {
-    const list = deptIdsByPerson.get(m.profile_id) ?? [];
-    list.push(m.department_id);
-    deptIdsByPerson.set(m.profile_id, list);
   }
 
-  let people: EodListPerson[] = ((profs ?? []) as ProfileRow[]).map((p) => ({
-    id: p.id,
-    name: p.full_name || p.email,
-    departmentIds: deptIdsByPerson.get(p.id) ?? [],
-  }));
-  // Team leads: the filter only offers their own department's people (the
-  // reports themselves are already RLS-scoped to what they may see).
-  if (scopeDeptIds) {
-    people = people.filter((p) => p.departmentIds.some((id) => scopeDeptIds.has(id)));
-  }
-
+  const reports = [
+    ...new Map(([...recent.data, ...linked.data] as EodReport[]).map((r) => [r.id, r])).values(),
+  ];
+  const authors = new Set(reports.map((r) => r.employee_id));
   return (
     <>
-      <PageHeader
-        title="EOD Reports"
-        description="Every submitted end-of-day report — open one to see the full day's activity."
-      />
+      {header}
       <EodList
-        reports={(reports ?? []) as EodReport[]}
-        people={people}
+        reports={reports}
+        people={people.filter((p) => p.current || authors.has(p.id))}
         departments={((depts ?? []) as DeptRef[]).filter(
-          (d) => !scopeDeptIds || scopeDeptIds.has(d.id),
+          (d) => access.canManageUsers || access.departmentIds.includes(d.id),
         )}
         initialEmployee={employee ?? ""}
-        initialDate={date ?? ""}
+        initialDate={day}
       />
     </>
   );

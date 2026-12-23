@@ -9,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useSearchParams } from "next/navigation";
 import { TaskCard } from "@/components/tasks/task-card";
 import { createClient } from "@/lib/supabase/client";
 import { TaskDetailDialog } from "@/components/tasks/task-detail-dialog";
@@ -30,6 +31,7 @@ import {
   TrashIcon,
   ChevronDownIcon,
 } from "@/components/icons";
+import { TASK_FILTERS, inTaskFilter, taskFilter } from "@/lib/task-filter";
 import { newer, pendingChanges } from "@/lib/task-moves";
 import { perfEnd, perfStart } from "@/lib/client-perf";
 import type { Task, TaskStatus } from "@/lib/types";
@@ -75,6 +77,19 @@ function setHistoryOpen(open: boolean) {
     // Storage blocked — the panel still opens, it just won't be remembered.
   }
   window.dispatchEvent(new Event(HISTORY_OPEN_EVENT));
+}
+
+/** Drops ?show= without a server round trip; useSearchParams follows along. */
+function clearTaskFilter() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("show")) return;
+  url.searchParams.delete("show");
+  window.history.replaceState(null, "", url);
+}
+
+function subscribeHash(callback: () => void) {
+  window.addEventListener("hashchange", callback);
+  return () => window.removeEventListener("hashchange", callback);
 }
 
 /**
@@ -209,7 +224,8 @@ export function TaskBoard({
     return allDepartments.filter(d => ids.has(d.id) || d.id === department);
   }, [tasks, allDepartments, department]);
   const [dragOver, setDragOver] = useState<TaskStatus | null>(null);
-  const [pileOpen, setPileOpen] = useState(false);
+  /** Null until someone toggles it: closed, unless a link points into the pile. */
+  const [pileToggled, setPileOpen] = useState<boolean | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -221,6 +237,23 @@ export function TaskBoard({
     getHistoryOpenOnServer,
   );
   const showHistoryNotes = historyOpen;
+  const filter = taskFilter(useSearchParams().get("show"));
+  const columnsRef = useRef<HTMLDivElement>(null);
+  // The card a /tasks#task-<id> link points at. Read here because CSS :target
+  // doesn't follow the router's own navigation. The last one counts: after a
+  // reload on #task-x, Next.js 16.2 turns a link to #task-y into #task-x#task-y.
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
+  const linkedId = hash.includes("#task-") ? hash.split("#task-").pop() : null;
+  useEffect(() => {
+    const card = linkedId && document.getElementById(`task-${linkedId}`);
+    if (!card) return;
+    // A pile that just opened is still spreading; its cards settle first.
+    const spreading = card.closest(".pile")?.getAnimations({ subtree: true }) ?? [];
+    void Promise.allSettled(spreading.map((a) => a.finished)).then(() => {
+      card.scrollIntoView({ block: "center" });
+      card.querySelector("button")?.focus({ preventScroll: true });
+    });
+  }, [linkedId]);
 
   const nameOf = useMemo(() => {
     const m = new Map(people.map((p) => [p.id, p.name]));
@@ -254,6 +287,7 @@ export function TaskBoard({
   const handleCreated = useCallback((task: Task) => {
     setQuery("");
     setDepartment("");
+    clearTaskFilter();
     setTasks((prev) => [task, ...prev]);
   }, []);
 
@@ -436,10 +470,14 @@ export function TaskBoard({
   // Each column's notes, newest first, with Done split into today's (fresh)
   // and the older pile. Only recomputed when the tasks themselves change.
   const search = query.trim().toLowerCase();
-  const visibleTasks = useMemo(() => tasks.filter(t =>
+  const listed = useMemo(
+    () => (filter ? tasks.filter((t) => inTaskFilter(t, filter, me.id, todayISO)) : tasks),
+    [tasks, filter, me.id, todayISO],
+  );
+  const visibleTasks = useMemo(() => listed.filter(t =>
     (!department || t.department_id === department) &&
     (!search || t.title.toLowerCase().includes(search) || nameOf(t.assigned_to)?.toLowerCase().includes(search))
-  ), [tasks, department, search, nameOf]);
+  ), [listed, department, search, nameOf]);
   const columns = useMemo(
     () =>
       STATUS_COLUMNS.map((col) => {
@@ -491,6 +529,7 @@ export function TaskBoard({
         assigneeNoteColor={noteColorOf(task.assigned_to)}
         selectable={selectMode}
         selected={selected.has(task.id)}
+        linked={task.id === linkedId}
         onToggleSelect={toggleSelect}
         onOpen={setOpenId}
         onMove={!selectMode && canMove ? moveCard : undefined}
@@ -574,8 +613,28 @@ export function TaskBoard({
           </button>
         ))}
       </div>
+      {filter && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+          <span className="inline-flex items-center gap-3 rounded-full bg-card py-1.5 pl-4 pr-1.5">
+            <span role="status" className="font-medium">
+              {TASK_FILTERS[filter].label}, {listed.length} {listed.length === 1 ? "task" : "tasks"}
+            </span>
+            <button type="button" disabled={selectMode}
+              onClick={() => {
+                clearTaskFilter();
+                columnsRef.current?.focus({ preventScroll: true }); // this button is about to go
+              }}
+              className="rounded-full bg-foreground px-3 py-1.5 text-xs font-semibold text-background hover:opacity-85 disabled:opacity-50">
+              Show all
+            </button>
+          </span>
+          {listed.length === 0 && <span className="text-muted-foreground">{TASK_FILTERS[filter].empty}</span>}
+        </div>
+      )}
       <div
-        className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3"
+        ref={columnsRef}
+        tabIndex={-1}
+        className="grid grid-cols-1 items-start gap-3 outline-none lg:grid-cols-3"
         onDragStartCapture={e => {
           const card = (e.target as HTMLElement).closest<HTMLElement>("[data-task-card]");
           if (!card?.draggable || !card.dataset.taskCard) return;
@@ -592,6 +651,7 @@ export function TaskBoard({
         }}
       >
         {columns.map(({ col, items, piled, fresh }) => {
+          const pileOpen = pileToggled ?? piled.some((t) => t.id === linkedId);
           return (
             <div
               key={col.value}
@@ -636,7 +696,7 @@ export function TaskBoard({
                 {fresh.map(renderCard)}
                 {items.length === 0 && col.value !== "todo" && (
                   <p className="px-1 py-6 text-center text-xs text-muted-foreground">
-                    Nothing here yet.
+                    {filter ? "Nothing in this list." : "Nothing here yet."}
                   </p>
                 )}
               </div>

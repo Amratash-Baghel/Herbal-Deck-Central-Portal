@@ -66,6 +66,7 @@ export const TaskCard = memo(function TaskCard({
   assigneeNoteColor,
   selectable = false,
   selected = false,
+  linked = false,
   onToggleSelect,
   onOpen,
   onMove,
@@ -87,6 +88,8 @@ export const TaskCard = memo(function TaskCard({
   /** When true, the card is in multi-select mode: clicking toggles selection. */
   selectable?: boolean;
   selected?: boolean;
+  /** The card a /tasks#task-<id> link points at. */
+  linked?: boolean;
   onToggleSelect?: (taskId: string) => void;
   onOpen: (taskId: string) => void;
   onMove?: (taskId: string, status: TaskStatus) => void;
@@ -109,12 +112,13 @@ export const TaskCard = memo(function TaskCard({
         setDragging(true);
       }}
       onDragEnd={() => setDragging(false)}
+      id={`task-${task.id}`}
       data-task-card={task.id}
       title={`Created ${formatDayShort(task.created_at, todayISO)}, ${formatHM(task.created_at)}`}
       style={{ "--badge-color": noteSwatch(noteColor(task.color, assigneeNoteColor, deptSlug)) } as React.CSSProperties}
       className={`group note select-none border p-3.5 ${overdue ? "is-overdue" : ""} ${dragging ? "is-dragging" : ""} ${
         editable && !selectable ? "cursor-grab active:cursor-grabbing" : ""
-      } ${selected ? "ring-2 ring-primary" : ""}`}
+      } ${selected ? "ring-2 ring-primary" : ""} ${linked ? "outline-2 outline-[#c72129]" : ""}`}
     >
       {selectable && (
         <input

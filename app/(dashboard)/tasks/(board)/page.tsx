@@ -1,10 +1,12 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { getUserAccess } from "@/lib/auth";
+import { getUserAccess, type UserAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/page-header";
 import { TaskBoard } from "@/components/tasks/task-board";
 import { EodQuickSubmit } from "@/components/tasks/eod-quick-submit";
 import type { Person, DeptRef } from "@/components/tasks/types";
+import { loadMyEod } from "@/lib/eod";
 import { time } from "@/lib/perf";
 import { localDateISO } from "@/lib/time";
 import { TASK_LIST_COLUMNS, type Task } from "@/lib/types";
@@ -26,16 +28,73 @@ const toPerson = (p: ProfileRow): Person => ({
 
 /**
  * My Board — the signed-in user's personal kanban of tasks they created or were
- * assigned. Loads the board data (tasks, the team directory for names, the
- * people they can assign, and their departments) and hands off to the client.
+ * assigned. The end-of-day shortcut and the board stream in separately, so the
+ * report never waits for the board.
  */
 export default async function TasksPage() {
   const access = await getUserAccess();
   if (!access) redirect("/login");
+  const today = localDateISO();
+
+  return (
+    <>
+      <PageHeader
+        title="Tasks"
+        description="Your tasks as sticky notes: add one, drag it across, get it done."
+        action={
+          // Everyone who files an EOD gets the shortcut — employees, team
+          // leads, HR & Management. Owner-level accounts don't file one.
+          !access.isAdmin && (
+            <Suspense
+              fallback={
+                <div role="status" aria-label="Loading today’s report" className="h-9 w-[132px] shrink-0 animate-pulse rounded-xl bg-muted" />
+              }
+            >
+              <EodShortcut me={access.profile.id} today={today} />
+            </Suspense>
+          )
+        }
+      />
+      <Suspense fallback={<BoardWaiting />}>
+        <Board access={access} today={today} />
+      </Suspense>
+    </>
+  );
+}
+
+/** Today's EOD, so the button opens the note already written rather than a blank box. */
+async function EodShortcut({ me, today }: { me: string; today: string }) {
+  const lookup = await time("tasks:report", async () => loadMyEod(await createClient(), me, today));
+  return <EodQuickSubmit date={today} lookup={lookup} />;
+}
+
+/** The three wells of the loading placeholder (components/route-skeleton.tsx), under the real title. */
+function BoardWaiting() {
+  return (
+    <div role="status" aria-label="Loading your tasks" className="animate-pulse">
+      <div className="mb-4 h-[34px] w-[88px] rounded-lg bg-muted" />
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {[4, 3, 3].map((notes, col) => (
+          <div key={col} className="col-well flex flex-col gap-3 rounded-3xl border bg-muted p-3">
+            <div className="h-5" />
+            {Array.from({ length: notes }, (_, i) => (
+              <div key={i} className="h-20 rounded-xl bg-background/70" />
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Loads the board data (tasks, the team directory for names, the people they
+ * can assign, and their departments) and hands off to the client.
+ */
+async function Board({ access, today }: { access: UserAccess; today: string }) {
   const profile = access.profile;
   const supabase = await createClient();
   const me = profile.id;
-  const today = localDateISO();
   // The caller's departments already came with their profile (getUserAccess).
   const myDeptIds = access.departmentIds;
   const canManage = access.canManageUsers;
@@ -59,9 +118,8 @@ export default async function TasksPage() {
     [
       { data: allDepts },
       { data: profs },
-      { data: firstTaskRows },
+      firstTasks,
       { data: historyRows },
-      { data: todayReport },
       { data: memberRows },
     ],
   ] = await Promise.all([
@@ -88,14 +146,6 @@ export default async function TasksPage() {
           .eq("status", "done")
           .order("completed_at", { ascending: false })
           .limit(50),
-        // Today's EOD, so the header button opens the note already written
-        // rather than a blank box.
-        supabase
-          .from("eod_reports")
-          .select("manual_note")
-          .eq("employee_id", me)
-          .eq("report_date", today)
-          .maybeSingle(),
         // A team lead can assign to anyone in their department(s).
         leadsTeam
           ? supabase
@@ -106,7 +156,7 @@ export default async function TasksPage() {
       ]),
     ),
   ]);
-  const taskRows = created > 0 ? (await boardTasks()).data : firstTaskRows;
+  const { data: taskRows, error: tasksError } = created > 0 ? await boardTasks() : firstTasks;
 
   const allDepartments: DeptRef[] = (allDepts ?? []) as DeptRef[];
   const myDepartments = allDepartments.filter((d) => myDeptIds.includes(d.id));
@@ -129,34 +179,27 @@ export default async function TasksPage() {
     assignable = people.filter((p) => p.id === me);
   }
 
+  // Never an empty board: that would read as "you have no tasks".
+  if (tasksError) {
+    return (
+      <p role="alert" className="rounded-2xl border bg-card p-6 text-sm">
+        Couldn&rsquo;t load your tasks. Refresh the page to try again.
+      </p>
+    );
+  }
+
   return (
-    <>
-      <PageHeader
-        title="Tasks"
-        description="Your tasks as sticky notes: add one, drag it across, get it done."
-        action={
-          // Everyone who files an EOD gets the shortcut — employees, team
-          // leads, HR & Management. Owner-level accounts don't file one.
-          !access.isAdmin && (
-            <EodQuickSubmit
-              initialNote={(todayReport as { manual_note: string | null } | null)?.manual_note ?? ""}
-              alreadySubmitted={Boolean(todayReport)}
-            />
-          )
-        }
-      />
-      <TaskBoard
-        me={toPerson(profile)}
-        canManage={canManage}
-        canAssignOthers={access.canManageUsers || access.isTeamLead}
-        initialTasks={(taskRows ?? []) as Task[]}
-        initialHistory={(historyRows ?? []) as Task[]}
-        todayISO={today}
-        people={people}
-        assignable={assignable}
-        departments={myDepartments}
-        allDepartments={allDepartments}
-      />
-    </>
+    <TaskBoard
+      me={toPerson(profile)}
+      canManage={canManage}
+      canAssignOthers={access.canManageUsers || access.isTeamLead}
+      initialTasks={(taskRows ?? []) as Task[]}
+      initialHistory={(historyRows ?? []) as Task[]}
+      todayISO={today}
+      people={people}
+      assignable={assignable}
+      departments={myDepartments}
+      allDepartments={allDepartments}
+    />
   );
 }

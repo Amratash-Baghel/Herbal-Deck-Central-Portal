@@ -7,7 +7,7 @@ export function SplitText({ text }: { text: string }) {
     <Fragment key={w}>
       <span
         aria-hidden="true"
-        className="inline-block overflow-hidden whitespace-nowrap align-top"
+        className="inline-block max-w-full overflow-hidden whitespace-nowrap align-top"
         style={{ paddingBottom: ".14em", marginBottom: "-.14em" }}
       >
         {Array.from(word).map((c, i) => (
@@ -16,7 +16,7 @@ export function SplitText({ text }: { text: string }) {
           </span>
         ))}
       </span>
-      <span aria-hidden="true" className="inline-block w-[.27em]" />
+      <span aria-hidden="true" style={{ wordSpacing: ".055em" }}> </span>
     </Fragment>
   ));
 }

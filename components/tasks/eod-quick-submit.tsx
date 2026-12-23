@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef } from "react";
 import { CloseIcon } from "@/components/icons";
 import { EodNoteForm } from "@/components/tasks/eod-note-form";
+import type { EodLookup } from "@/lib/eod";
 
 /**
  * File the end-of-day report without leaving the board. The same form the
@@ -12,11 +13,11 @@ import { EodNoteForm } from "@/components/tasks/eod-note-form";
  * notification to the people who read it.
  */
 export function EodQuickSubmit({
-  initialNote,
-  alreadySubmitted,
+  date,
+  lookup,
 }: {
-  initialNote: string;
-  alreadySubmitted: boolean;
+  date: string;
+  lookup: EodLookup;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
 
@@ -27,7 +28,8 @@ export function EodQuickSubmit({
         onClick={() => ref.current?.showModal()}
         className="shrink-0 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
-        {alreadySubmitted ? "Update report" : "Submit report"}
+        {/* A failed check must not claim the report is still to be filed. */}
+        {lookup.state === "failed" ? "Today's report" : lookup.report ? "Update report" : "Submit report"}
       </button>
 
       <dialog
@@ -45,9 +47,7 @@ export function EodQuickSubmit({
                 End-of-day report
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                {alreadySubmitted
-                  ? "Filed for today — edit the note and save again."
-                  : "Your task activity is counted automatically. Add anything worth flagging."}
+                Your task activity is counted automatically. Add anything worth flagging.
               </p>
             </div>
             <button
@@ -60,7 +60,7 @@ export function EodQuickSubmit({
             </button>
           </div>
 
-          <EodNoteForm initialNote={initialNote} alreadySubmitted={alreadySubmitted} />
+          <EodNoteForm date={date} lookup={lookup} />
 
           <Link
             href="/tasks/reports"

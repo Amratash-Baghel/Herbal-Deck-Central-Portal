@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { coalescer, mergeMessages, summarize, version } from "./chat-model";
 import { useNotifications } from "@/components/notifications/notifications-provider";
@@ -13,6 +14,7 @@ export type Participant = {profile_id:string; last_read_at:string; joined_at:str
 export type LiveMessage = Message & {reply?:string; edited?:boolean; deleted?:boolean; reactions?:Reaction[]; pinned?:boolean; pinnedBy?:string};
 export function useLiveChat(meId:string, initial:ConversationSummary[], initialDirectory:DirectoryEntry[], initialId?:string) {
   const [supabase] = useState(() => createClient());
+  const router = useRouter();
   const {markConversationRead,setActiveConversation} = useNotifications();
   const [conversations,setConversations] = useState(initial);
   const [directory,setDirectory] = useState(initialDirectory);
@@ -49,6 +51,8 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
   const atBottom = useRef(true);
   const lastMarked = useRef("");
   const marking = useRef("");
+  /** The last read receipt sent from this visit, settled once the server has it. */
+  const lastRead = useRef<Promise<unknown> | null>(null);
   const activeOnScreen = useRef(Boolean(initialId));
   const participantsRef = useRef(participants);
   const conversationsRef = useRef(conversations);
@@ -102,9 +106,11 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
     const latest = messagesRef.current.at(-1);
     if (!id || !latest || latest.conversation_id!==id || windowedRef.current || !atBottom.current || !activeOnScreen.current || !portalIsFocused() || lastMarked.current===latest.id || marking.current===latest.id) return;
     marking.current = latest.id;
-    const result = await (capability.current
+    const sent = (capability.current
       ? supabase.rpc("mark_chat_read_through",{conv_id:id,message_id:latest.id})
       : supabase.rpc("mark_conversation_read",{conv_id:id})).then(r => r, () => ({error:true}));
+    lastRead.current = Promise.resolve(sent);
+    const result = await sent;
     if (marking.current===latest.id) marking.current = "";
     if (!result.error && selectedRef.current===id) {
       lastMarked.current=latest.id; markConversationRead(id);
@@ -447,6 +453,20 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
   },[supabase,meId,selected,refreshParticipants]);
   useEffect(()=>{void markRead();},[base,markRead]);
   useEffect(()=>()=>setActiveConversation(null),[setActiveConversation]);
+  // Back and Forward show the page as it was, with the unread counts from before
+  // this visit. So if something was read, refresh the page they lead to, once.
+  // Links fetch their page anyway, and the open chat is never refreshed.
+  useEffect(()=>{
+    let traversed=false;
+    const onPop=()=>{traversed=true;};
+    window.addEventListener("popstate",onPop);
+    // The router hears the event first and can unmount the chat before onPop
+    // runs, so look once the event is over.
+    return ()=>{setTimeout(()=>{
+      window.removeEventListener("popstate",onPop);
+      if(traversed) void lastRead.current?.then(()=>router.refresh());
+    });};
+  },[router]);
   const setAtBottom = (value:boolean) => {atBottom.current=value;setActiveConversation(value && !windowedRef.current ? selectedRef.current || null : null);};
   return {supabase,conversations,directory,selected,base,loading,loadError,advanced,connection,participants,unreadAfter,pinnedMessages,windowed,hasOlder,olderBusy,select,sync,loadOlder,accept,refreshConversations,markRead,setAtBottom,showMessage,latest};
 }

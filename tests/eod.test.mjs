@@ -11,41 +11,55 @@ const client = (fetch) => createClient("https://example.invalid", "local-test", 
 const date = "2026-12-21";
 const summary = { created: 1, completed: 1, in_progress: 1, pending: 2 };
 
-test("invalid input, failed counts and ambiguous RPCs cannot trigger a fallback write", async () => {
+test("invalid input, failed counts and refused writes never cause a second write", async () => {
   for (const note of [null, {}, "x".repeat(10001), "a\0b"]) assert.equal(validEodNote(note), false);
   assert.ok(validEodNote("x".repeat(10000)));
-  for (const failure of ["tasks", "eod_summary", "save_my_eod_v1"]) {
-    const calls = [];
-    const db = client(async url => {
+  for (const failure of ["tasks", "eod_summary", "eod_reports"]) {
+    const writes = [];
+    const db = client(async (url, init) => {
       const name = new URL(url).pathname.split("/").pop();
-      calls.push(name);
+      if (name === "eod_reports" && init.method !== "GET") writes.push(init.method);
       if (name === failure) return Response.json({ message: "unavailable" }, { status: 400 });
       if (name === "tasks") return new Response(null, { headers: { "content-range": "0-0/1" } });
       return Response.json(summary);
     });
-    assert.equal(await writeEod(db, "user", date, "", failure === "save_my_eod_v1"), false);
-    assert.ok(!calls.includes("eod_reports"));
-    if (failure === "save_my_eod_v1") assert.equal(calls.length, 1);
+    assert.deepEqual(await writeEod(db, "user", date, "", null, failure === "eod_reports"), { state: "failed" });
+    assert.deepEqual(writes, failure === "eod_reports" ? ["POST"] : []);
   }
 });
 
-test("90 concurrent application saves preserve distinct notes with one RPC per employee", async () => {
+test("90 concurrent application saves preserve distinct notes with one request per employee", async () => {
   const notes = new Set();
   let calls = 0;
   const db = client(async (url, init) => {
     calls++;
-    assert.equal(new URL(url).pathname, "/rest/v1/rpc/save_my_eod_v1");
+    assert.equal(new URL(url).pathname, "/rest/v1/eod_reports");
+    assert.equal(init.method, "POST");
+    // No on_conflict: a plain insert can never replace a stored report.
+    assert.ok(!new URL(url).searchParams.has("on_conflict"));
     const body = JSON.parse(init.body);
-    assert.equal(body.expected_date, date);
-    notes.add(body.note);
+    assert.equal(body.report_date, date);
+    assert.equal(body.auto_summary, null);
+    notes.add(body.manual_note);
     await new Promise(resolve => setImmediate(resolve));
-    return Response.json(true);
+    return Response.json([{ manual_note: body.manual_note, updated_at: "2026-12-21T12:00:00+00:00" }]);
   });
   const results = await Promise.all(Array.from({ length: 90 }, (_, i) =>
-    writeEod(db, String(i), date, " report " + i + " ", true)));
-  assert.ok(results.every(Boolean));
+    writeEod(db, String(i), date, " report " + i + " ", null, true)));
+  assert.ok(results.every(r => r.state === "saved"));
   assert.equal(notes.size, 90);
   assert.equal(calls, 90);
+});
+
+test("an edit names the version it replaces inside the write", async () => {
+  let sent;
+  const at = "2026-12-21T12:00:00.123456+00:00";
+  const db = client(async (url, init) => {
+    sent = { method: init.method, version: new URL(url).searchParams.get("updated_at") };
+    return Response.json([{ manual_note: "b", updated_at: at }]);
+  });
+  assert.deepEqual(await writeEod(db, "me", date, "b", at, true), { state: "saved", at });
+  assert.deepEqual(sent, { method: "PATCH", version: "eq." + at });
 });
 
 test("synthetic database burst with finalizer, attendance, retries and management alerts", async t => {

@@ -74,11 +74,17 @@ export async function updateSession(request: NextRequest) {
     return redirect;
   }
 
-  // Already signed in but on the login page → go to the dashboard.
+  // Already signed in but on the login page → go to the dashboard. Only if the
+  // account is still active: the pages send a deactivated one (or one whose
+  // profile can't be read) back here, and the two redirects would never end.
   if (user && pathname === "/login") {
-    const url = request.nextUrl.clone();
-    url.pathname = "/dashboard";
-    return NextResponse.redirect(url);
+    const { data: profile } = await supabase
+      .from("profiles").select("deactivated_at").eq("id", user.sub).maybeSingle();
+    if (profile && !profile.deactivated_at) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/dashboard";
+      return NextResponse.redirect(url);
+    }
   }
 
   return supabaseResponse;

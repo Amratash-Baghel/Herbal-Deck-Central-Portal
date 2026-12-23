@@ -19,8 +19,7 @@ import type { DeptRef, Person } from "@/components/tasks/types";
  * people and departments that form needs are only fetched when it opens, so
  * the dashboard's own render path stays clear of queries nobody may need.
  *
- * Renders as the top row of the plate card — no box of its own, so the card
- * reads as one surface rather than a frame around another frame.
+ * Renders as the first line of the dashboard's "My tasks" card.
  *
  * No router.refresh() after creating: `createTask` calls revalidatePath, and
  * a revalidating Server Action already sends the re-rendered dashboard back in
@@ -29,11 +28,17 @@ import type { DeptRef, Person } from "@/components/tasks/types";
 export function QuickAdd({
   me,
   canAssignOthers,
+  teamOnly = false,
   compact = false,
+  invoice = false,
 }: {
   compact?: boolean;
+  /** Owners also get the shortcut to a new invoice. */
+  invoice?: boolean;
   me: Person;
   canAssignOthers: boolean;
+  /** Team leads: their own departments' people and the other leads, as on the board. */
+  teamOnly?: boolean;
 }) {
   const [title, setTitle] = useState("");
   const [pending, startTransition] = useTransition();
@@ -50,11 +55,11 @@ export function QuickAdd({
     if (!trimmed || pending) return;
     setError(null);
     startTransition(async () => {
-      const res = await createTask({ title: trimmed });
-      if (res.ok) {
+      const res = await createTask({ title: trimmed }).catch(() => null);
+      if (res?.ok) {
         setTitle("");
       } else {
-        setError(res.error ?? "Could not add that task.");
+        setError(res?.error ?? "Could not confirm that task. Check your list before adding it again.");
       }
     });
   }
@@ -72,9 +77,9 @@ export function QuickAdd({
     const supabase = createClient();
 
     const [membership, roster] = await Promise.all([
-      supabase.from("profile_departments").select("departments(id,name,slug)").eq("profile_id", me.id),
+      supabase.from("profile_departments").select("department_id, departments(id,name,slug)").eq("profile_id", me.id),
       canAssignOthers
-        ? supabase.from("profiles").select("id, full_name, email, note_color")
+        ? supabase.from("profiles").select("id, full_name, email, note_color, role, profile_departments(department_id)")
           .is("deactivated_at", null).order("full_name", { nullsFirst: false })
         : Promise.resolve({ data: null, error: null }),
     ]);
@@ -85,7 +90,12 @@ export function QuickAdd({
     }
     const depts = (membership.data ?? []).flatMap(row => row.departments ?? [])
       .sort((a,b) => a.name.localeCompare(b.name));
-    const people = roster.data;
+    const mine = new Set((membership.data ?? []).map((row) => row.department_id));
+    const people = roster.data?.filter(
+      (p) =>
+        !teamOnly || p.id === me.id || p.role === "team_lead" ||
+        p.profile_departments.some((d) => mine.has(d.department_id)),
+    );
     setOptions({
       departments: (depts ?? []) as DeptRef[],
       assignable: people
@@ -123,14 +133,14 @@ export function QuickAdd({
           {error && <span role="alert">{error}</span>}
           <button
             type="button"
-            className="inline-flex h-[34px] items-center gap-2 rounded-full border bg-card px-4 font-medium transition hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-[34px] items-center gap-2 rounded-full border bg-card max-md:h-11 px-4 font-medium transition hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={openFull}
             disabled={opening && !options}
           >
             <CheckIcon className="size-3.5" />
             {opening && !options ? "Loading…" : "New task"}
           </button>
-          <Link
+          {invoice && <Link
             className="inline-flex h-[34px] items-center gap-2 rounded-full bg-inv px-[18px] font-semibold text-on-inv transition hover:opacity-85 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             href="/billing/generate"
             aria-label="Create an invoice"
@@ -138,10 +148,10 @@ export function QuickAdd({
           >
             <PlusIcon className="size-3.5" />
             Create
-          </Link>
+          </Link>}
         </div>
       ) : <form onSubmit={submit}>
-        <div className="flex items-center gap-2 px-4 py-3 transition-colors focus-within:bg-accent/60">
+        <div className="mb-1 flex items-center gap-2 rounded-full border bg-soft/60 py-1 pl-4 pr-1.5 focus-within:ring-2 focus-within:ring-ring">
           <input
             value={title}
             onChange={(e) => {
@@ -150,13 +160,13 @@ export function QuickAdd({
             }}
             placeholder="Add something to your list"
             aria-label="Add a task"
-            className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
+            className="min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
           />
           {title.trim() && (
             <button
               type="submit"
               disabled={pending}
-              className="shrink-0 touch-manipulation rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-60"
+              className="shrink-0 touch-manipulation rounded-full bg-primary px-3 py-2 text-xs font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-60"
             >
               {pending ? "Adding…" : "Add"}
             </button>
@@ -167,12 +177,12 @@ export function QuickAdd({
             disabled={opening && !options}
             aria-label="Add a task with details"
             title="Description, colour, deadline, who it goes to"
-            className="-mr-1 inline-flex h-9 w-9 shrink-0 touch-manipulation items-center justify-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            className="inline-flex h-9 w-9 shrink-0 touch-manipulation items-center justify-center rounded-full text-muted-foreground transition hover:bg-accent hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
             <PlusIcon className="h-4 w-4" />
           </button>
         </div>
-        {error && <p className="px-4 pb-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
+        {error && <p role="alert" className="px-4 pb-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
       </form>}
 
       {opening && options && (

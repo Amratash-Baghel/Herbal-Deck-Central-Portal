@@ -44,6 +44,7 @@ const SEED = `
   insert into auth.users(id, email, raw_user_meta_data)
     select md5('u' || i)::uuid, 'user' || i || '@example.test', jsonb_build_object('full_name', 'Test Person ' || i)
     from generate_series(1, 131) i;
+  update profiles p set full_name = u.raw_user_meta_data ->> 'full_name', deactivated_at = null from auth.users u where u.id = p.id;
   update profiles set role = 'admin' where email = 'user1@example.test';
   update profiles set role = 'hr_management' where email = 'user2@example.test';
   update profiles set role = 'team_lead' where id in (select md5('u' || i)::uuid from generate_series(3, 10) i);

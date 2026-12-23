@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { TaskList } from "@/components/tasks/task-list";
 import { localDateISO, isoDaysAgo } from "@/lib/time";
 import { time } from "@/lib/perf";
+import { fetchAll } from "@/lib/query";
 import { TASK_ROW_COLUMNS, type TaskRow } from "@/lib/types";
 import type { Person, DeptRef } from "@/components/tasks/types";
 
@@ -52,7 +53,9 @@ export default async function ManageTasksPage() {
     { data: depts },
   ] = await time("tasks/manage:all-queries", () =>
     Promise.all([
-      supabase.from("tasks").select(TASK_ROW_COLUMNS).eq("archived", false),
+      fetchAll<TaskRow>((from, to) =>
+        supabase.from("tasks").select(TASK_ROW_COLUMNS).eq("archived", false).order("id").range(from, to),
+      ),
       // The History filter: completed work archived off the boards after a
       // week by the nightly cron. Bounded — it only ever grows.
       supabase

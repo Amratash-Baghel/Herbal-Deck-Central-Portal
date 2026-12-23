@@ -200,12 +200,14 @@ export function TaskList({
 
   // Nothing to collapse, or you've asked a pointed question — show the answer.
   useEffect(() => {
-    const hash = window.location.hash;
-    if (!hash.startsWith("#task-")) return;
-    const item = document.getElementById(hash.slice(1));
+    // After a hard load on one #task- link, the router appends the next one.
+    const id = window.location.hash.split("#task-").pop();
+    if (!window.location.hash.startsWith("#task-")) return;
+    const item = document.getElementById("task-" + id);
     const group = item?.closest("details");
     if (group) group.open = true;
     item?.scrollIntoView({block:"center"});
+    item?.focus({ preventScroll: true });
   }, []);
   const autoOpen = groups.length === 1 || lens !== "";
 
@@ -216,6 +218,7 @@ export function TaskList({
       <li
         key={t.id}
         id={`task-${t.id}`}
+        tabIndex={-1}
         // Ownership still reads at a glance, but as a stripe rather than a
         // full colour block — so overdue red can be the loudest thing here.
         style={{

@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getUserAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { EodNoteForm } from "@/components/tasks/eod-note-form";
 import { EodReportCard } from "@/components/reporting/eod-report-card";
 import { AttendanceView } from "@/components/reporting/attendance-view";
+import { loadMyEod, type EodLookup } from "@/lib/eod";
 import { deptNoteColor, noteSwatch } from "@/lib/tasks";
 import { localDateISO } from "@/lib/time";
 import { time } from "@/lib/perf";
@@ -22,8 +23,6 @@ type OverviewRow = {
 };
 /** One department's people, as the table renders them — a block at a time. */
 type Group = { name: string; slug: string | null; rows: OverviewRow[] };
-
-const ZERO: EodSummary = { created: 0, in_progress: 0, completed: 0, pending: 0 };
 
 /** Nobody touched a task today — the one number a manager scans this page for. */
 function isIdle(r: OverviewRow): boolean {
@@ -45,6 +44,9 @@ function Stat({ label, value }: { label: string; value: number }) {
  * reports; their own day sits below. Employees see only their own. Owner-level
  * accounts neither file an EOD nor clock in, so both personal sections are gone
  * for them — this page is purely the team's, read top to bottom.
+ *
+ * Every part streams in on its own, so the report form is ready as soon as the
+ * report itself has been looked up.
  */
 export default async function ReportsPage() {
   const access = await getUserAccess();
@@ -55,59 +57,162 @@ export default async function ReportsPage() {
   const canViewTeam = access.canViewReports;
   // Founder / CTO level: they read the team's reports, they don't file one.
   const isOwner = access.isAdmin;
-  const supabase = await createClient();
   const today = localDateISO();
+  // Each is read once and used by two sections.
+  const lookup = isOwner
+    ? null
+    : time("tasks/reports:report", async () => loadMyEod(await createClient(), me, today));
+  const names = canViewTeam ? loadNames() : null;
 
-  const [
-    { data: summaryData },
-    { data: pendingData },
-    { data: todayReport },
-    { data: overview },
-    { data: recent },
-    { data: profs },
-    { data: pdRows },
-    { data: deptRows },
-  ] = await time("tasks/reports:all-queries", () =>
-    Promise.all([
-      supabase.rpc("eod_summary", { emp: me, d: today }),
-      supabase
-        .from("tasks")
-        .select("id, title")
-        .eq("assigned_to", me)
-        .neq("status", "done")
-        .eq("archived", false)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("eod_reports")
-        .select("*")
-        .eq("employee_id", me)
-        .eq("report_date", today)
-        .maybeSingle(),
-      supabase.rpc("eod_overview", { d: today }),
-      supabase
-        .from("eod_reports")
-        .select("*")
-        .order("report_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(50),
-      supabase
-        .from("profiles")
-        .select("id, full_name, email")
-        .is("deactivated_at", null),
-      supabase.from("profile_departments").select("profile_id, department_id"),
-      supabase.from("departments").select("id, name, slug").order("name"),
-    ]),
+  const yourDay = lookup && (
+    <section className="mb-8 rounded-2xl border bg-card p-5 shadow-sm">
+      <h2 className="text-base font-semibold tracking-tight">Your day, so far</h2>
+      <Suspense fallback={<Waiting className="mt-2 h-56 bg-muted sm:h-28" />}>
+        <DayCounts me={me} today={today} />
+      </Suspense>
+      <Suspense fallback={<Waiting className="mt-4 h-40 bg-muted" label="Loading today’s report" />}>
+        <TodayNote today={today} lookup={lookup} />
+      </Suspense>
+    </section>
   );
 
-  const mine: EodSummary = (summaryData as EodSummary | null) ?? ZERO;
-  const myPending = (pendingData ?? []) as { id: string; title: string }[];
-  const existingNote = (todayReport as EodReport | null)?.manual_note ?? "";
-  const submittedToday = Boolean(todayReport);
-  const overviewRows = (overview ?? []) as OverviewRow[];
-  const reports = (recent ?? []) as EodReport[];
-  const people = (profs ?? []) as ProfileRow[];
-  const nameOf = new Map(people.map((p) => [p.id, p.full_name || p.email]));
+  const yourAttendance = !isOwner && (
+    <section className="mb-8">
+      <h2 className="mb-3 text-base font-semibold tracking-tight">Your attendance</h2>
+      <AttendanceView
+        people={[{ id: me, name: "You" }]}
+        selfId={me}
+        canPickOthers={false}
+        todayISO={today}
+      />
+    </section>
+  );
 
+  const teamToday = names && (
+    <Suspense fallback={<Waiting className="mb-8 h-[70vh] bg-card" label="Loading the team’s day" />}>
+      <TeamToday today={today} names={names} />
+    </Suspense>
+  );
+
+  const recentReports = (
+    <Suspense fallback={<Waiting className="mb-8 h-72 bg-card" />}>
+      <RecentReports names={names} lookup={lookup} />
+    </Suspense>
+  );
+
+  return (
+    <>
+      <PageHeader
+        title="End-of-day Reports"
+        description={
+          isOwner
+            ? "Who moved today, who didn't, and every report as it comes in."
+            : "Auto-built from your task activity. Add a note to wrap up your day."
+        }
+      />
+      {/* A manager opens this for the team; an employee opens it for themselves. */}
+      {canViewTeam ? (
+        <>
+          {teamToday}
+          {recentReports}
+          {yourDay}
+          {yourAttendance}
+        </>
+      ) : (
+        <>
+          {yourDay}
+          {yourAttendance}
+          {recentReports}
+        </>
+      )}
+    </>
+  );
+}
+
+const Waiting = ({ className, label }: { className: string; label?: string }) => (
+  <div
+    className={`animate-pulse rounded-2xl ${className}`}
+    aria-hidden={!label}
+    aria-label={label}
+    role={label ? "status" : undefined}
+  />
+);
+
+async function loadNames(): Promise<Map<string, string>> {
+  const supabase = await createClient();
+  const { data } = await time("tasks/reports:names", () =>
+    supabase.from("profiles").select("id, full_name, email").is("deactivated_at", null),
+  );
+  return new Map(((data ?? []) as ProfileRow[]).map((p) => [p.id, p.full_name || p.email]));
+}
+
+async function TodayNote({ today, lookup }: { today: string; lookup: Promise<EodLookup> }) {
+  return <EodNoteForm date={today} lookup={await lookup} />;
+}
+
+/** Today's counts and the newest open tasks. */
+async function DayCounts({ me, today }: { me: string; today: string }) {
+  const supabase = await createClient();
+  const [{ data: summaryData, error: summaryError }, { data: pendingData }] = await time(
+    "tasks/reports:my-day",
+    () =>
+      Promise.all([
+        supabase.rpc("eod_summary", { emp: me, d: today }),
+        supabase
+          .from("tasks")
+          .select("id, title")
+          .eq("assigned_to", me)
+          .neq("status", "done")
+          .eq("archived", false)
+          .order("created_at", { ascending: false })
+          .limit(12),
+      ]),
+  );
+  const mine = summaryError ? null : (summaryData as EodSummary | null);
+  const myPending = (pendingData ?? []) as { id: string; title: string }[];
+
+  return (
+    <>
+      {/* One line, not four boxes — these are your own numbers, not the headline. */}
+      {mine ? (
+        <div className="mt-2 flex flex-wrap items-baseline gap-x-6 gap-y-2">
+          <Stat label="created" value={mine.created} />
+          <Stat label="started" value={mine.in_progress} />
+          <Stat label="completed" value={mine.completed} />
+          <Stat label="pending" value={mine.pending} />
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-muted-foreground">Today&rsquo;s counts: Unavailable</p>
+      )}
+
+      {myPending.length > 0 && (
+        <div className="mt-4">
+          <p className="text-xs font-medium text-muted-foreground">Still pending</p>
+          <ul className="mt-1.5 flex flex-wrap gap-1.5">
+            {myPending.map((t) => (
+              <li key={t.id} className="rounded-full bg-muted px-2.5 py-1 text-xs">
+                {t.title}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+async function TeamToday({ today, names }: { today: string; names: Promise<Map<string, string>> }) {
+  const supabase = await createClient();
+  const [{ data: overview, error: overviewError }, { data: pdRows }, { data: deptRows }, nameOf] =
+    await time("tasks/reports:team", () =>
+      Promise.all([
+        supabase.rpc("eod_overview", { d: today }),
+        supabase.from("profile_departments").select("profile_id, department_id"),
+        supabase.from("departments").select("id, name, slug").order("name"),
+        names,
+      ]),
+    );
+  const overviewRows = (overview ?? []) as OverviewRow[];
   const idleCount = overviewRows.filter(isIdle).length;
   const activeCount = overviewRows.length - idleCount;
 
@@ -143,51 +248,7 @@ export default async function ReportsPage() {
     );
   }
 
-  // Fifty cards is a wall. Show the latest handful, fold the rest away.
-  const shown = reports.slice(0, 10);
-  const older = reports.slice(10);
-
-  const yourDay = !isOwner && (
-    <section className="mb-8 rounded-2xl border bg-card p-5 shadow-sm">
-      <h2 className="text-base font-semibold tracking-tight">Your day, so far</h2>
-      {/* One line, not four boxes — these are your own numbers, not the headline. */}
-      <div className="mt-2 flex flex-wrap items-baseline gap-x-6 gap-y-2">
-        <Stat label="created" value={mine.created} />
-        <Stat label="started" value={mine.in_progress} />
-        <Stat label="completed" value={mine.completed} />
-        <Stat label="pending" value={mine.pending} />
-      </div>
-
-      {myPending.length > 0 && (
-        <div className="mt-4">
-          <p className="text-xs font-medium text-muted-foreground">Still pending</p>
-          <ul className="mt-1.5 flex flex-wrap gap-1.5">
-            {myPending.slice(0, 12).map((t) => (
-              <li key={t.id} className="rounded-full bg-muted px-2.5 py-1 text-xs">
-                {t.title}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <EodNoteForm initialNote={existingNote} alreadySubmitted={submittedToday} />
-    </section>
-  );
-
-  const yourAttendance = !isOwner && (
-    <section className="mb-8">
-      <h2 className="mb-3 text-base font-semibold tracking-tight">Your attendance</h2>
-      <AttendanceView
-        people={[{ id: me, name: "You" }]}
-        selfId={me}
-        canPickOthers={false}
-        todayISO={today}
-      />
-    </section>
-  );
-
-  const teamToday = canViewTeam && (
+  return (
     <section className="mb-8">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold tracking-tight">Today across the team</h2>
@@ -289,7 +350,7 @@ export default async function ReportsPage() {
               {overviewRows.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
-                    No people to show.
+                    {overviewError ? "Unavailable" : "No people to show."}
                   </td>
                 </tr>
               )}
@@ -299,17 +360,49 @@ export default async function ReportsPage() {
       </div>
     </section>
   );
+}
 
-  const recentReports = (
+/** `names` is null for an employee: RLS returns only their own reports. */
+async function RecentReports({
+  names,
+  lookup,
+}: {
+  names: Promise<Map<string, string>> | null;
+  lookup: Promise<EodLookup> | null;
+}) {
+  const supabase = await createClient();
+  const [{ data: recent, error: recentError }, nameOf] = await time("tasks/reports:recent", () =>
+    Promise.all([
+      supabase
+        .from("eod_reports")
+        .select("*")
+        .order("report_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(50),
+      names,
+    ]),
+  );
+  const reports = (recent ?? []) as EodReport[];
+  // Only an empty list links to the form, and only if there is nothing in yet.
+  const mine = reports.length || recentError ? null : await lookup;
+  const unwritten = mine?.state === "ok" && !mine.report;
+
+  // Fifty cards is a wall. Show the latest handful, fold the rest away.
+  const shown = reports.slice(0, 10);
+  const older = reports.slice(10);
+
+  return (
     <section className="mb-8">
       <h2 className="mb-3 text-base font-semibold tracking-tight">
-        {canViewTeam ? "Recent reports" : "Your recent reports"}
+        {nameOf ? "Recent reports" : "Your recent reports"}
       </h2>
       <ul className="space-y-2">
         {reports.length === 0 && (
           <li className="flex flex-col items-center gap-3 rounded-xl border bg-card px-4 py-8 text-center">
-            <p className="text-sm text-muted-foreground">No reports submitted yet.</p>
-            {!isOwner && (
+            <p className="text-sm text-muted-foreground">
+              {recentError ? "Reports: Unavailable" : "No reports submitted yet."}
+            </p>
+            {unwritten && (
               // The textarea's own id — a plain anchor, no client JS.
               <a
                 href="#eod-note"
@@ -324,7 +417,7 @@ export default async function ReportsPage() {
           <li key={r.id}>
             <EodReportCard
               report={r}
-              employeeName={canViewTeam ? nameOf.get(r.employee_id) : undefined}
+              employeeName={nameOf?.get(r.employee_id)}
             />
           </li>
         ))}
@@ -340,7 +433,7 @@ export default async function ReportsPage() {
               <li key={r.id}>
                 <EodReportCard
                   report={r}
-                  employeeName={canViewTeam ? nameOf.get(r.employee_id) : undefined}
+                  employeeName={nameOf?.get(r.employee_id)}
                 />
               </li>
             ))}
@@ -348,33 +441,5 @@ export default async function ReportsPage() {
         </details>
       )}
     </section>
-  );
-
-  return (
-    <>
-      <PageHeader
-        title="End-of-day Reports"
-        description={
-          isOwner
-            ? "Who moved today, who didn't, and every report as it comes in."
-            : "Auto-built from your task activity. Add a note to wrap up your day."
-        }
-      />
-      {/* A manager opens this for the team; an employee opens it for themselves. */}
-      {canViewTeam ? (
-        <>
-          {teamToday}
-          {recentReports}
-          {yourDay}
-          {yourAttendance}
-        </>
-      ) : (
-        <>
-          {yourDay}
-          {yourAttendance}
-          {recentReports}
-        </>
-      )}
-    </>
   );
 }

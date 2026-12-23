@@ -177,7 +177,7 @@ export function TaskDetailDialog({
       departmentId,
       deadline: deadline || null,
       color,
-    });
+    }).catch(() => ({ ok: false, error: "Could not confirm the save. Check your tasks before trying again." }));
     setBusy(false);
     if (res.ok) onClose();
     else setError(res.error ?? "Could not save.");

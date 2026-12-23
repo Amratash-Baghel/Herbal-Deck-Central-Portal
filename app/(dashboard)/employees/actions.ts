@@ -21,9 +21,10 @@ export type InviteState = MutationState;
  * server before any privileged work — the UI hiding this page is not relied
  * upon. The service-role admin client is only constructed here, on the server.
  *
- * The new auth user is created with `full_name` and `role` in user_metadata;
- * the database trigger then creates the matching profile row. Any selected
- * departments are recorded in profile_departments.
+ * The database trigger gives every new auth user a plain profile. This action
+ * then records the departments and, last, sets the name, role and post and
+ * activates the account, in one update. If either step fails the new auth user
+ * is deleted again (its profile and departments go with it).
  */
 export async function inviteUser(
   _prevState: MutationState,
@@ -61,18 +62,36 @@ export async function inviteUser(
     email,
     password,
     email_confirm: true, // internal tool: skip the confirmation email
-    user_metadata: { full_name: fullName, role, post: post || null },
+    user_metadata: { full_name: fullName },
   });
 
-  if (error) {
-    const message = error.message?.includes("already")
+  if (error || !created.user) {
+    const message = error?.message?.includes("already")
       ? "A user with that email already exists."
-      : error.message || "Could not create the user.";
+      : error?.message || "Could not create the user.";
     return { error: message, success: null };
   }
 
-  const newUserId = created.user?.id;
-  if (newUserId && departmentIds.length > 0) {
+  const newUserId = created.user.id;
+  // Only ever removes the account created above.
+  const undo = async (reason: string): Promise<MutationState> => {
+    const { error: undoError } = await admin.auth.admin.deleteUser(newUserId);
+    if (!undoError) {
+      return { error: `${fullName} was not added: ${reason} Nothing was saved, so you can try again.`, success: null };
+    }
+    // Keep it closed until someone removes it.
+    await admin
+      .from("profiles")
+      .update({ role: "employee", deactivated_at: new Date().toISOString() })
+      .eq("id", newUserId);
+    revalidatePath("/employees");
+    return {
+      error: `${fullName} was not added: ${reason} The unfinished account for ${email} could not be deleted. Ask an owner to delete it in Supabase before trying again.`,
+      success: null,
+    };
+  };
+
+  if (departmentIds.length > 0) {
     const rows = departmentIds.map((department_id) => ({
       profile_id: newUserId,
       department_id,
@@ -80,46 +99,46 @@ export async function inviteUser(
     const { error: deptError } = await admin
       .from("profile_departments")
       .insert(rows);
-    if (deptError) {
-      return {
-        error: `Account created, but assigning departments failed: ${deptError.message}`,
-        success: null,
-      };
-    }
+    if (deptError) return undo("the departments could not be saved.");
   }
 
   // Assign a default sticky-note colour, unique within the new employee's
   // primary department (fall back to cycling the palette if all are taken) — so
   // their notes are visually distinguishable from their teammates' at a glance.
-  if (newUserId) {
-    let noteColor = NOTE_COLOR_KEYS[0];
-    const primaryDept = departmentIds[0];
-    if (primaryDept) {
-      const { data: peerRows } = await admin
-        .from("profile_departments")
-        .select("profile_id")
-        .eq("department_id", primaryDept);
-      const peerIds = (peerRows ?? [])
-        .map((r) => r.profile_id as string)
-        .filter((id) => id !== newUserId);
-      let used = new Set<string>();
-      if (peerIds.length > 0) {
-        const { data: colorRows } = await admin
-          .from("profiles")
-          .select("note_color")
-          .in("id", peerIds);
-        used = new Set(
-          (colorRows ?? [])
-            .map((r) => r.note_color as string | null)
-            .filter((c): c is string => Boolean(c)),
-        );
-      }
-      noteColor =
-        NOTE_COLOR_KEYS.find((c) => !used.has(c)) ??
-        NOTE_COLOR_KEYS[peerIds.length % NOTE_COLOR_KEYS.length];
+  let noteColor = NOTE_COLOR_KEYS[0];
+  const primaryDept = departmentIds[0];
+  if (primaryDept) {
+    const { data: peerRows } = await admin
+      .from("profile_departments")
+      .select("profile_id")
+      .eq("department_id", primaryDept);
+    const peerIds = (peerRows ?? [])
+      .map((r) => r.profile_id as string)
+      .filter((id) => id !== newUserId);
+    let used = new Set<string>();
+    if (peerIds.length > 0) {
+      const { data: colorRows } = await admin
+        .from("profiles")
+        .select("note_color")
+        .in("id", peerIds);
+      used = new Set(
+        (colorRows ?? [])
+          .map((r) => r.note_color as string | null)
+          .filter((c): c is string => Boolean(c)),
+      );
     }
-    await admin.from("profiles").update({ note_color: noteColor }).eq("id", newUserId);
+    noteColor =
+      NOTE_COLOR_KEYS.find((c) => !used.has(c)) ??
+      NOTE_COLOR_KEYS[peerIds.length % NOTE_COLOR_KEYS.length];
   }
+
+  // Last, so nothing above can leave an active or privileged account behind.
+  const { data: ready, error: profileError } = await admin
+    .from("profiles")
+    .update({ full_name: fullName, role, post: post || null, note_color: noteColor, deactivated_at: null })
+    .eq("id", newUserId)
+    .select("id");
+  if (profileError || ready?.length !== 1) return undo("the role and details could not be saved.");
 
   revalidatePath("/employees");
   return { error: null, success: `${fullName} was added as ${role}.` };

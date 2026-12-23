@@ -107,7 +107,7 @@ export function Sidebar({
   const profileActive = isActive(pathname, "/profile");
 
   return (
-    <aside className="s23-side box-border flex w-full flex-col gap-1 rounded-[30px] border bg-sidebar px-3.5 pb-4 pt-[22px] md:w-[232px] md:flex-none lg:min-h-[790px]">
+    <aside className="[overflow-anchor:none] s23-side box-border flex w-full flex-col gap-1 rounded-[30px] border bg-sidebar px-3.5 pb-4 pt-[22px] md:w-[232px] md:flex-none lg:min-h-[790px]">
       {/* Brand + (phones) the controls that live in the toolbar on desktop */}
       <div className="flex items-center justify-between px-2 pb-3 md:pb-4">
         <Logo width={156} />

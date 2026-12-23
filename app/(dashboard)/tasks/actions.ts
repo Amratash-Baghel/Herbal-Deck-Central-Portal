@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { validEodNote, writeEod } from "@/lib/eod";
+import { validEodNote, writeEod, type EodSaveResult } from "@/lib/eod";
 import { getUserAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { notifyUsers } from "@/lib/notifications";
@@ -512,18 +512,44 @@ export async function deleteTask(taskId: string): Promise<ActionResult> {
 
 /**
  * Save (finalise) today's EOD report: snapshot the activity counts and store the
- * optional note. Upserts the single row per employee per day.
+ * optional note. One row per employee per day.
+ *
+ * `date` is the day the note was written for; `basedOn` is the save time of the
+ * report the person was looking at (null or missing = they saw none). Either one out
+ * of date means nothing is written.
  */
-export async function saveEodNote(note: string): Promise<ActionResult> {
+export async function saveEodNote(
+  note: string,
+  opts: { date?: string; basedOn?: string | null } = {},
+): Promise<EodSaveResult> {
   if (!validEodNote(note)) return { ok: false, error: "Use a note of up to 10,000 characters." };
+  const { date, basedOn } = opts ?? {};
+  if (
+    (date !== undefined && (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date))) ||
+    (basedOn != null && (typeof basedOn !== "string" || Number.isNaN(Date.parse(basedOn))))
+  ) {
+    return { ok: false, error: "Something was wrong with that request. Refresh the page and try again." };
+  }
   const access = await getUserAccess();
   if (!access || access.isAdmin) return { ok: false, error: "An active employee account is required." };
 
-  const ok = await writeEod(
-    await createClient(), access.profile.id, localDateISO(), note,
+  const today = localDateISO();
+  if (date !== undefined && date !== today) {
+    return { ok: false, newDay: true, error: "A new day has started, so nothing was saved." };
+  }
+
+  const res = await writeEod(
+    await createClient(), access.profile.id, today, note, basedOn ?? null,
     process.env.EOD_ATOMIC_SAVE === "true",
   );
-  if (!ok) {
+  if (res.state === "conflict") {
+    return {
+      ok: false,
+      error: "Today's report was changed somewhere else, so yours wasn't saved.",
+      conflict: { note: res.note, updatedAt: res.updatedAt },
+    };
+  }
+  if (res.state === "failed") {
     console.error("EOD save could not be confirmed");
     return { ok: false, error: "Could not confirm your report. Please try again." };
   }
@@ -531,5 +557,5 @@ export async function saveEodNote(note: string): Promise<ActionResult> {
   revalidatePath("/tasks/reports");
   revalidatePath("/reporting");
   revalidatePath("/dashboard");
-  return { ok: true };
+  return { ok: true, savedAt: res.at };
 }

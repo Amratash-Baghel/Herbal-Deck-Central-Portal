@@ -1,4 +1,4 @@
-/* The owner's dashboard, at the approved design's own sizes. */
+/* The dashboard, at the approved design's own sizes. */
 .studio-actions {
   margin-bottom: 14px;
 }
@@ -187,6 +187,10 @@
   margin-bottom: 10px;
   line-height: 1.25;
 }
+.studio-label > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
 .studio-label strong {
   display: block;
   font-size: 15px;
@@ -269,7 +273,7 @@
   padding-bottom: 14px;
 }
 .studio-agenda strong {
-  display: block;
+  overflow-wrap: anywhere;
   font-weight: 500;
 }
 
@@ -367,6 +371,31 @@
   scroll-margin-top: 100px;
 }
 
+/* Everyone else's page: "Your day" comes first in the page and is seated at the
+   top of the right column when there is one. */
+.studio-grid.is-mine {
+  grid-template-areas: "main day" "main rest";
+  grid-template-rows: auto 1fr;
+}
+.is-mine > .studio-left { grid-area: main; }
+.is-mine > .studio-rail { grid-area: rest; }
+.is-mine > .studio-day-area { grid-area: day; scroll-margin-top: 24px; }
+.studio-day-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.is-mine .studio-ring b { font-size: 20px; }
+.is-mine .studio-hero h2 { max-width: 520px; }
+.studio-more {
+  display: inline-block;
+  padding-top: 8px;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+.studio-more:hover { text-decoration: underline; }
+
 /* The design wraps its right column under the page; here it becomes a row. */
 @media (max-width: 1199px) {
   .studio-grid {
@@ -375,6 +404,32 @@
   .studio-rail {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: start;
+  }
+  .studio-grid.is-mine {
+    grid-template-areas: "day" "main" "rest";
+    grid-template-rows: none;
+  }
+  .is-mine .studio-metrics,
+  .is-mine > .studio-rail {
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  }
+  .is-mine .studio-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1000px) and (max-width: 1199px) {
+  .is-mine > section.studio-day-area {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+}
+@media (max-width: 999px) {
+  .is-mine .studio-hero {
+    flex-wrap: wrap;
+  }
+  .is-mine .studio-hero > div {
+    flex-basis: 100%;
   }
 }
 @media (max-width: 1050px) {

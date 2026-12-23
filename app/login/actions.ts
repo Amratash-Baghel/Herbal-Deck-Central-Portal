@@ -27,10 +27,18 @@ export async function login(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error) {
     return { error: "Incorrect email or password. Please try again." };
+  }
+
+  // Say so, rather than sending them back to an empty form (lib/auth.ts would).
+  const { data: profile, error: unread } = await supabase
+    .from("profiles").select("deactivated_at").eq("id", data.user.id).maybeSingle();
+  if (!unread && (!profile || profile.deactivated_at)) {
+    await supabase.auth.signOut({ scope: "local" });
+    return { error: "This account is no longer active. Contact your admin if you need access." };
   }
 
   revalidatePath("/", "layout");

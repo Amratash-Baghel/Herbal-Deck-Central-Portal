@@ -1,15 +1,14 @@
-import "./studio.css";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { dayRangeUTC, daysUntil, formatDayShort, formatHM, minutesInTZ, timeAgo } from "@/lib/time";
+import { dayRangeUTC, daysUntil, formatDayShort, formatHM, minutesInTZ } from "@/lib/time";
 import { formatMoney } from "@/lib/money";
 import { WORK_START_MIN } from "@/lib/attendance";
 import { time } from "@/lib/perf";
 import { fetchAll } from "@/lib/query";
 import { invoiceTotals } from "@/lib/invoice-totals";
 import { Avatar } from "@/components/avatar";
-import { SplitText } from "@/components/split-text";
+import { Activity, ActivityIcon, Agenda, Heading, Hero, Metrics, Unavailable, type AgendaItem, type Metric } from "@/components/dashboard/studio-parts";
 import { BillingIcon, CalendarIcon, CheckIcon, ClockIcon, ReportingIcon, TasksIcon, UsersIcon } from "@/components/icons";
 
 const colors = [
@@ -21,41 +20,6 @@ const colors = [
   "#8a8f98",
 ];
 const board = "/tasks/manage";
-const stroke = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, "aria-hidden": true } as const;
-const ArrowOut = () => (
-  <svg {...stroke} className="size-[13px]">
-    <path d="M7 17L17 7M9 7h8v8" />
-  </svg>
-);
-const ActivityIcon = ({ className }: { className: string }) => (
-  <svg {...stroke} className={className}>
-    <path d="M3 12h4l3-7 4 14 3-7h4" />
-  </svg>
-);
-function Heading({
-  title,
-  subtitle,
-  href,
-  icon,
-}: {
-  title: string;
-  subtitle: string;
-  href: string;
-  icon: React.ReactNode;
-}) {
-  return (
-    <Link href={href} className="studio-label">
-      <span className="studio-icon">{icon}</span>
-      <span>
-        <strong>{title}</strong>
-        <small>{subtitle}</small>
-      </span>
-      <span className="studio-icon ml-auto">
-        <ArrowOut />
-      </span>
-    </Link>
-  );
-}
 
 // Only the admin branch of DashboardPage renders this server component.
 // All reads keep the caller's RLS and only the aggregate results reach the UI.
@@ -72,7 +36,6 @@ type Log = {
   last_seen_at: string;
   eod_submitted_at: string | null;
 };
-const Unavailable = () => <small role="status">Couldn’t load this. Refresh to try again.</small>;
 
 export async function StudioOverview({ today }: { today: string }) {
   const db = await createClient();
@@ -172,7 +135,7 @@ export async function StudioOverview({ today }: { today: string }) {
   const shippedToday = weekly.filter(
     (t) => Date.parse(t.completed_at) >= Date.parse(startISO),
   ).length;
-  const metrics = [
+  const metrics: Metric[] = [
     ["Open tasks", open.error ? "—" : open.count, "To do and in progress", board, TasksIcon],
     [
       "Shipped today",
@@ -202,12 +165,12 @@ export async function StudioOverview({ today }: { today: string }) {
       "/reporting/attendance",
       ClockIcon,
     ],
-  ] as const;
+  ];
   const names = new Map((departments.data ?? []).map((d) => [d.id, d.name]));
   const about = (t: { department_id: string; assigned_to: string | null }) =>
     [names.get(t.department_id), t.assigned_to ? people.get(t.assigned_to)?.full_name : "Unassigned"].filter(Boolean).join(" · ");
   const due = tasks.filter((t) => t.deadline);
-  const agenda: { when: string; title: string; meta: string; href: string; tone?: "late" | "today" }[] = [
+  const agenda: AgendaItem[] = [
     ...(events.data ?? []).map((e) => ({
       when: e.event_time?.slice(0, 5) || "All day",
       title: e.title,
@@ -247,64 +210,28 @@ export async function StudioOverview({ today }: { today: string }) {
   return (
     <div className="studio-grid">
       <div className="studio-left">
-        <section data-m="card" className="studio-hero">
-          <div>
-            <p>{weekday} at Studio 23</p>
-            <h2 data-split aria-label={headline}>
-              <SplitText text={headline} />
-            </h2>
-            {first && (
-              <Link href={board + "#task-" + first.id} className="studio-feature">
-                <Avatar
-                  name={people.get(first.assigned_to)?.full_name || "Task"}
-                  path={null}
-                  className="size-[38px] shrink-0 rounded-full"
-                  fallbackClassName="bg-[#141620] text-white text-xs font-semibold"
-                />
-                <span className="min-w-0 flex-1">
-                  <strong>{first.title}</strong>
-                  <small>
-                    {about(first)} ·{" "}
-                    {!first.deadline
-                      ? "No deadline"
-                      : daysLate > 0
-                        ? `${daysLate} day${daysLate === 1 ? "" : "s"} overdue`
-                        : daysLate === 0
-                          ? "Due today"
-                          : `Due ${formatDayShort(first.deadline, today)}`}
-                  </small>
-                </span>
-                <span>
-                  <ArrowOut /> Open task
-                </span>
-              </Link>
-            )}
-          </div>
-          <Link
-            href="/reporting/eod"
-            className="studio-ring"
-            data-m="ring"
-            data-ring={pct}
-            style={{ "--s23a": pct + "%" } as CSSProperties}
-          >
-            <span>
-              <b data-m="dg">{attendanceKnown ? `${pct}%` : "—"}</b>
-              reports in
-            </span>
-          </Link>
-        </section>
-        <div className="studio-metrics">
-          {metrics.map(([label, value, caption, href, Icon]) => (
-            <Link data-m="kpi" key={label} href={href}>
-              <span>
-                <Icon className="size-[13px]" />
-                {label}
-              </span>
-              <b data-m="dg">{value}</b>
-              <span>{caption}</span>
-            </Link>
-          ))}
-        </div>
+        <Hero
+          eyebrow={`${weekday} at Studio 23`}
+          headline={headline}
+          feature={
+            first && {
+              href: board + "#task-" + first.id,
+              who: people.get(first.assigned_to)?.full_name || "Task",
+              title: first.title,
+              meta: `${about(first)} · ${
+                !first.deadline
+                  ? "No deadline"
+                  : daysLate > 0
+                    ? `${daysLate} day${daysLate === 1 ? "" : "s"} overdue`
+                    : daysLate === 0
+                      ? "Due today"
+                      : `Due ${formatDayShort(first.deadline, today)}`
+              }`,
+            }
+          }
+          ring={{ href: "/reporting/eod", pct, value: attendanceKnown ? `${pct}%` : "—", label: "reports in" }}
+        />
+        <Metrics items={metrics} />
         <div className="studio-bottom">
           <section data-m="card">
             <Heading
@@ -340,16 +267,7 @@ export async function StudioOverview({ today }: { today: string }) {
               icon={<CalendarIcon className="size-3.5" />}
             />
             {(events.error || open.error) && <Unavailable />}
-            {agenda.map((a, i) => (
-              <Link key={i} className={`studio-agenda ${a.tone ? "is-" + a.tone : ""}`} href={a.href}>
-                <time>{a.when}</time>
-                <i />
-                <span>
-                  <strong className="line-clamp-2">{a.title}</strong>
-                  <small>{a.meta}</small>
-                </span>
-              </Link>
-            ))}
+            <Agenda items={agenda} />
           </section>
         </div>
       </div>
@@ -420,29 +338,9 @@ export async function StudioOverview({ today }: { today: string }) {
             href="/reporting"
             icon={<ActivityIcon className="size-3.5" />}
           />
-          {(activity.data ?? []).map((a) => {
-            const who = people.get(a.actor_id)?.full_name || "Studio";
-            return (
-              <div key={a.id} className="studio-act">
-                <Avatar
-                  name={who}
-                  path={null}
-                  className="size-[26px] shrink-0 rounded-full"
-                  fallbackClassName="bg-brand text-white text-[11px] font-bold"
-                />
-                <span className="line-clamp-2 min-w-0 flex-1">
-                  <strong>{who}</strong>{" "}
-                  {a.to_status === "done"
-                    ? "completed"
-                    : a.action === "status_changed"
-                      ? "moved"
-                      : a.action.replace(/_/g, " ")}{" "}
-                  {a.task_title}
-                </span>
-                <small>{timeAgo(a.created_at)}</small>
-              </div>
-            );
-          })}
+          {(activity.data ?? []).map((a) => (
+            <Activity key={a.id} who={people.get(a.actor_id)?.full_name || "Studio"} entry={a} />
+          ))}
           {activity.error ? <Unavailable /> : !activity.data?.length && <small>No task changes yet today.</small>}
         </section>
       </aside>
