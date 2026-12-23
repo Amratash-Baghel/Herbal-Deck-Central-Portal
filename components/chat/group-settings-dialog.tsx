@@ -7,6 +7,7 @@ import {
   removeGroupMember,
   leaveGroup,
 } from "@/app/(dashboard)/chat/actions";
+import { Overlay } from "@/components/overlay";
 import { CloseIcon, CheckIcon, PlusIcon, UserMinusIcon } from "@/components/icons";
 import type { DirectoryEntry, ConversationSummary } from "@/components/chat/types";
 
@@ -61,7 +62,7 @@ export function GroupSettingsDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+    <Overlay>
       <button
         type="button"
         aria-hidden="true"
@@ -253,7 +254,7 @@ export function GroupSettingsDialog({
           </button>
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }
 

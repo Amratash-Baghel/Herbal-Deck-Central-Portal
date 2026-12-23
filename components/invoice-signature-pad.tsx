@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Overlay } from "@/components/overlay";
 import { saveInvoiceSignature } from "@/app/(dashboard)/billing/actions";
 import { CloseIcon } from "@/components/icons";
 
@@ -167,7 +168,7 @@ export function InvoiceSignaturePad({
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+        <Overlay className="z-[80]">
           <button
             type="button"
             aria-hidden="true"
@@ -260,7 +261,7 @@ export function InvoiceSignaturePad({
               </button>
             </div>
           </div>
-        </div>
+        </Overlay>
       )}
     </>
   );

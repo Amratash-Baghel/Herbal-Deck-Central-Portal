@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Overlay } from "@/components/overlay";
 import { startDirectMessage, createGroup } from "@/app/(dashboard)/chat/actions";
 import { CloseIcon, SearchIcon, CheckIcon } from "@/components/icons";
 import type { DirectoryEntry } from "@/components/chat/types";
@@ -76,7 +77,7 @@ export function NewConversationDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+    <Overlay>
       <button
         type="button"
         aria-hidden="true"
@@ -208,7 +209,7 @@ export function NewConversationDialog({
           </div>
         )}
       </div>
-    </div>
+    </Overlay>
   );
 }
 

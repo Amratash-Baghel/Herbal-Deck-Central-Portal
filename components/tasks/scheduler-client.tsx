@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Overlay } from "@/components/overlay";
 import { PlusIcon, TrashIcon, CloseIcon } from "@/components/icons";
 import { noteColor, noteSwatch } from "@/lib/tasks";
 import { formatDayShort } from "@/lib/time";
@@ -399,7 +400,7 @@ function ScheduleForm({
   }
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+    <Overlay className="z-[80]">
       <button
         type="button"
         aria-hidden="true"
@@ -631,6 +632,6 @@ function ScheduleForm({
           </button>
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }

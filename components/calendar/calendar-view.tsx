@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Overlay } from "@/components/overlay";
 import { EventDialog } from "@/components/calendar/event-dialog";
 import {
   ChevronLeftIcon,
@@ -210,7 +211,7 @@ export function CalendarView({
 
       {/* Day detail dialog */}
       {selected && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+        <Overlay>
           <button
             type="button"
             aria-hidden="true"
@@ -304,7 +305,7 @@ export function CalendarView({
               </button>
             </div>
           </div>
-        </div>
+        </Overlay>
       )}
 
       {addFor && (

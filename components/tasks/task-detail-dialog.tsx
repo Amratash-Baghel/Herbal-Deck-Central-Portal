@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Overlay } from "@/components/overlay";
 import { CloseIcon, TrashIcon } from "@/components/icons";
 import { createClient } from "@/lib/supabase/client";
 import { statusLabel, NOTE_COLORS } from "@/lib/tasks";
@@ -184,7 +185,7 @@ export function TaskDetailDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+    <Overlay>
       <button
         type="button"
         aria-hidden="true"
@@ -385,6 +386,6 @@ export function TaskDetailDialog({
           </div>
         )}
       </div>
-    </div>
+    </Overlay>
   );
 }
