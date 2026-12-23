@@ -24,7 +24,7 @@ function SubmitButton() {
 const inputClass =
   "rounded-xl border bg-background px-3 py-2 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ring";
 
-export function InviteUserForm({ departments }: { departments: Department[] }) {
+export function InviteUserForm({ departments, isAdmin }: { departments: Department[]; isAdmin: boolean }) {
   const [state, formAction] = useActionState(inviteUser, initialState);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -79,8 +79,8 @@ export function InviteUserForm({ departments }: { departments: Department[] }) {
           <select id="role" name="role" defaultValue="employee" className={inputClass}>
             <option value="employee">Employee</option>
             <option value="team_lead">Team Lead (department-scoped)</option>
-            <option value="hr_management">HR &amp; Management</option>
-            <option value="admin">Admin (owner-level)</option>
+            {isAdmin && <option value="hr_management">HR &amp; Management</option>}
+            {isAdmin && <option value="admin">Admin (owner-level)</option>}
           </select>
         </div>
 
@@ -104,7 +104,7 @@ export function InviteUserForm({ departments }: { departments: Department[] }) {
         <span className="text-sm font-medium">Departments</span>
         <p className="text-xs text-muted-foreground">
           Select one or more. Members of HR &amp; Management gain billing and
-          staff-management authority.
+          staff-management authority, so only an owner can add them.
         </p>
         <DepartmentCheckboxes departments={departments} />
       </div>

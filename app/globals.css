@@ -103,13 +103,11 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-accent: var(--accent);
   --color-ring: var(--ring);
   --color-brand: var(--brand);
-  --color-brand-foreground: var(--brand-foreground);
   --color-brand-link: var(--brand-link);
   --color-inv: var(--inv);
   --color-on-inv: var(--on-inv);
@@ -515,7 +513,6 @@ html.theme-switching *::after {
   .note,
   .note:hover,
   .note.is-dragging { transition: none; transform: none !important; }
-  .addnote { transform: none; transition: none; }
   .pile .note { transition: none; }
   .cal-day,
   .cal-day:active { transition: none; transform: none; }

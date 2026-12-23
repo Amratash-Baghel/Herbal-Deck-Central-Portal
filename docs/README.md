@@ -72,7 +72,7 @@ expose data:
 
 1. **Application layer** — a Next.js proxy (middleware) refreshes the session on
    every request and redirects unauthenticated users to `/login`. Server-side
-   guards (`requireProfile`, `requireAdmin`) gate pages and actions by role.
+   guards (`requireProfile`, `requireUserManager`) gate pages and actions by role.
 2. **Database layer** — **Row Level Security (RLS)** policies in PostgreSQL
    enforce access on the data itself. Even if the UI were bypassed, an employee
    cannot read another user's data, because the database refuses the query.

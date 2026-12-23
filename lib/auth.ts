@@ -86,16 +86,6 @@ export async function requireProfile(): Promise<Profile> {
 }
 
 /**
- * Ensures the caller is an admin (owner-level: founder / CTO). Redirects
- * employees to the dashboard and signed-out users to login.
- */
-export async function requireAdmin(): Promise<Profile> {
-  const profile = await requireProfile();
-  if (profile.role !== "admin") redirect("/dashboard");
-  return profile;
-}
-
-/**
  * The signed-in user's resolved access: their profile, which department(s)
  * they belong to, and the derived capabilities used to gate features.
  *

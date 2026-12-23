@@ -5,6 +5,9 @@ import { PageHeader } from "@/components/page-header";
 import { BillingIcon } from "@/components/icons";
 import { formatMoney } from "@/lib/money";
 
+/** Coming back within 20s shows the page at once. Saving anything here still refreshes it. */
+export const unstable_dynamicStaleTime = 20;
+
 /**
  * Billing overview — the three tools (generate, post, clear) plus, for the
  * people who own the numbers, a roll-up of what the other tabs contain. The

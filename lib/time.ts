@@ -156,13 +156,6 @@ export function formatHM(iso: string, tz = "Asia/Kolkata"): string {
   }).format(d);
 }
 
-/** Clock time, e.g. "3:42 PM". */
-export function formatClock(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return dateFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(d);
-}
-
 /**
  * Today's date as an ISO `YYYY-MM-DD` string in a given timezone (default IST,
  * Herbal Deck's working day). Used to bucket task activity / EOD by the local
@@ -207,18 +200,3 @@ export function daysUntil(deadlineISO: string | null, tz = "Asia/Kolkata"): numb
   return Math.round((b - a) / 86_400_000);
 }
 
-/** Day label for grouping a chat thread, e.g. "Today", "Yesterday", or a date. */
-export function dayLabel(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const today = new Date();
-  const yesterday = new Date();
-  yesterday.setDate(today.getDate() - 1);
-  const sameDay = (a: Date, b: Date) =>
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate();
-  if (sameDay(d, today)) return "Today";
-  if (sameDay(d, yesterday)) return "Yesterday";
-  return dateFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(d);
-}

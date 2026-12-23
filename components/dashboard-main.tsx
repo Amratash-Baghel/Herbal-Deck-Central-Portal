@@ -1,8 +1,8 @@
 "use client";
 
-import { use, useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { onHold, useRouteMotion, zoomFor } from "@/lib/motion";
+import { useRouteMotion, zoomFor } from "@/lib/motion";
 
 /**
  * The portal's <main>. Chat fills the viewport edge to edge, so on /chat it
@@ -28,15 +28,6 @@ export function DashboardMain({
   const pathname = usePathname();
   const ref = useRef<HTMLElement>(null);
   useRouteMotion(ref, pathname);
-
-  // Set in the same transition as a sidebar navigation: waiting on it here keeps
-  // the old page on screen until its exit has played (lib/motion.ts, leave()).
-  const [exit, setExit] = useState<Promise<unknown> | null>(null);
-  if (exit) use(exit);
-  useEffect(() => {
-    onHold(setExit);
-    return () => onHold(null);
-  }, []);
 
   useEffect(() => {
     const fit = () => document.documentElement.style.setProperty("--s23-zoom", String(zoomFor(window.innerWidth)));

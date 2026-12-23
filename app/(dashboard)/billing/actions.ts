@@ -6,7 +6,7 @@ import { getUserAccess, requireBillingManager, signaturePath, verifyOperator } f
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyUsers, getManagementUserIds } from "@/lib/notifications";
-import { formatMoney, type CurrencyCode } from "@/lib/money";
+import { CURRENCIES, formatMoney, type CurrencyCode } from "@/lib/money";
 
 import { billingExtensions, billingFileProblem, invoiceId } from "@/lib/billing-file";
 
@@ -41,8 +41,14 @@ export async function createPostedInvoice(
   if (!vendorName) return { error: "Enter the service provider's name.", success: null };
   if (!departmentId) return { error: "Choose a department.", success: null };
   if (!reason) return { error: "Add a short reason for posting.", success: null };
-  if (!Number.isFinite(amount) || amount <= 0) {
+  if (vendorName.length > 200 || reason.length > 2000) {
+    return { error: "The name or reason is too long.", success: null };
+  }
+  if (!Number.isFinite(amount) || amount <= 0 || amount >= 1e12) {
     return { error: "Enter a valid amount.", success: null };
+  }
+  if (!CURRENCIES.some((c) => c.code === currency)) {
+    return { error: "Choose a currency from the list.", success: null };
   }
   const hasFile = file instanceof File && file.size > 0;
   if (hasFile) {
@@ -92,8 +98,14 @@ export async function createPostedInvoice(
         contentType: file.type || "application/pdf",
         upsert: true,
       });
-    if (upErr) attachFailed = true;
-    else await admin.from("invoices").update({ file_path: path }).eq("id", inserted.id);
+    attachFailed = Boolean(upErr);
+    if (!upErr) {
+      const { error: linkErr } = await admin.from("invoices").update({ file_path: path }).eq("id", inserted.id);
+      if (linkErr) {
+        attachFailed = true;
+        await admin.storage.from("invoices").remove([path]);
+      }
+    }
   }
 
   // Alert management (admins + HR & Management) that an invoice needs
@@ -129,11 +141,12 @@ export async function createPostedInvoice(
 
 /**
  * Delete an invoice. RLS allows this only for admins, or the creator while the
- * invoice is still pending.
+ * invoice is still pending. A deactivated account is refused here as well.
  */
 export async function deleteInvoice(formData: FormData): Promise<void> {
+  if (!(await getUserAccess())) return;
   const id = String(formData.get("invoice_id") ?? "");
-  if (!id) return;
+  if (!invoiceId.test(id)) return;
   const supabase = await createClient();
   await supabase.from("invoices").delete().eq("id", id);
   revalidatePath("/billing/post");
@@ -166,6 +179,12 @@ export async function clearInvoice(
   const problem = await billingFileProblem(file);
   if (problem) return { error: `Payment proof: ${problem.charAt(0).toLowerCase()}${problem.slice(1)}`, success: null };
 
+  const supabase = await createClient();
+  const settled = { error: "This invoice is no longer pending. Refresh the page.", success: null };
+  const { data: invoice, error: readError } = await supabase.from("invoices").select("status").eq("id", id).maybeSingle();
+  if (readError) return { error: "Could not check the invoice. Try again.", success: null };
+  if (invoice?.status !== "pending") return settled;
+
   const admin = createAdminClient();
   const ext = billingExtensions[file.type];
   const path = `${id}/proof-${Date.now()}.${ext}`;
@@ -175,8 +194,8 @@ export async function clearInvoice(
     .upload(path, bytes, { contentType: file.type, upsert: true });
   if (upErr) return { error: upErr.message, success: null };
 
-  const supabase = await createClient();
-  const { error } = await supabase
+  // Only while it is still pending, so two managers can't both settle it.
+  const { data: cleared, error } = await supabase
     .from("invoices")
     .update({
       status: "cleared",
@@ -184,8 +203,13 @@ export async function clearInvoice(
       cleared_at: new Date().toISOString(),
       payment_proof_path: path,
     })
-    .eq("id", id);
-  if (error) return { error: error.message, success: null };
+    .eq("id", id)
+    .eq("status", "pending")
+    .select("id");
+  if (error || !cleared?.length) {
+    await admin.storage.from("payment-proofs").remove([path]);
+    return error ? { error: error.message, success: null } : settled;
+  }
 
   revalidatePath("/billing/clearing");
   revalidatePath("/billing/post");
@@ -197,7 +221,7 @@ export async function clearInvoice(
 export async function rejectInvoice(formData: FormData): Promise<void> {
   const access = await requireBillingManager();
   const id = String(formData.get("invoice_id") ?? "");
-  if (!id) return;
+  if (!invoiceId.test(id)) return;
   const supabase = await createClient();
   await supabase
     .from("invoices")
@@ -206,7 +230,8 @@ export async function rejectInvoice(formData: FormData): Promise<void> {
       cleared_by: access.profile.id,
       cleared_at: new Date().toISOString(),
     })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("status", "pending");
   revalidatePath("/billing/clearing");
 }
 
@@ -237,7 +262,15 @@ export async function uploadSignedInvoice(
   });
   if (error) return { error: "Could not upload the signed copy. Try again.", success: null };
 
-  await admin.from("invoices").update({ file_path: path }).eq("id", id);
+  const { data: linked, error: linkErr } = await admin
+    .from("invoices")
+    .update({ file_path: path })
+    .eq("id", id)
+    .select("id");
+  if (linkErr || !linked?.length) {
+    await admin.storage.from("invoices").remove([path]);
+    return { error: "Could not attach the signed copy. Refresh and try again.", success: null };
+  }
   revalidatePath("/billing/clearing");
   return { error: null, success: "Signed copy uploaded." };
 }
@@ -305,7 +338,10 @@ export async function createPettyCashEntry(
 
   if (!paidTo) return { error: "Enter who this was paid to.", success: null };
   if (!description) return { error: "Enter a reason.", success: null };
-  if (!Number.isFinite(amount) || amount <= 0) {
+  if (paidTo.length > 200 || description.length > 2000) {
+    return { error: "The name or reason is too long.", success: null };
+  }
+  if (!Number.isFinite(amount) || amount <= 0 || amount >= 1e12) {
     return { error: "Enter a valid amount.", success: null };
   }
 

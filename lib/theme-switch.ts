@@ -12,10 +12,6 @@ import type { Theme } from "@/lib/themes";
  *    photo is pre-baked per theme, so it has no CSS filter at all.
  *  - The reveal itself is a compositor-run clip-path on the new snapshot.
  */
-export function currentTheme(): Theme {
-  return document.documentElement.classList.contains("dark") ? "dark" : "light";
-}
-
 export function setTheme(next: Theme, origin?: Element | null) {
   const root = document.documentElement;
   const apply = () => {

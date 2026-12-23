@@ -46,20 +46,8 @@ export interface Department {
   slug: string;
 }
 
-/** A profile together with the department(s) it belongs to. */
-export interface ProfileWithDepartments extends Profile {
-  departments: Department[];
-}
-
 /** Lifecycle of a posted (payable) invoice. */
 export type InvoiceStatus = "pending" | "cleared" | "rejected";
-
-/** An expense-tracking category from `public.invoice_categories`. */
-export interface InvoiceCategory {
-  id: string;
-  name: string;
-  slug: string;
-}
 
 /**
  * A posted invoice row from `public.invoices`. Raised by an employee on behalf
@@ -135,16 +123,6 @@ export interface Conversation {
   last_message_at: string | null;
   last_message_preview: string | null;
   created_at: string;
-}
-
-/** A participant row from `public.conversation_participants`. */
-export interface ConversationParticipant {
-  conversation_id: string;
-  profile_id: string;
-  /** Group managers can rename the group and add/remove members. */
-  is_admin: boolean;
-  last_read_at: string;
-  joined_at: string;
 }
 
 /** A file shared in a chat message (stored in the `chat-attachments` bucket). */

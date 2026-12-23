@@ -57,17 +57,13 @@ app/
 
 components/               # Reusable, presentational UI
   sidebar.tsx             # Role-filtered nav, branding, user info, logout, bell
-  tool-card.tsx           # Dashboard tool card (typed by the Tool interface)
   page-header.tsx         # Shared page title/description block
   invite-user-form.tsx    # Client form bound to the inviteUser action
   theme-toggle.tsx        # Light/dark switch (persists to localStorage)
   logo.tsx                # Herbal Deck brand mark
   icons.tsx               # Inline SVG icon set (no icon dependency)
   chat/                   # Chat client UI
-    chat-client.tsx       #   list + live thread + realtime message subscription
-    message-composer.tsx  #   input with the @mention picker
-    new-conversation-dialog.tsx  # start a DM or create a group
-    group-settings-dialog.tsx    # rename / add / remove / leave (admins)
+    live-chat.tsx         #   list + live thread + realtime message subscription
     types.ts              #   DirectoryEntry, ConversationSummary
   notifications/          # Notification UI (one realtime subscription, shared)
     notifications-provider.tsx   # context + subscription + state (wraps the shell)
@@ -89,7 +85,7 @@ lib/                      # Non-visual logic and configuration
     server.ts             # Server Supabase client (anon key, cookie session)
     admin.ts              # Service-role client (server-only, bypasses RLS)
     middleware.ts         # updateSession(): session refresh + route guard
-  auth.ts                 # getProfile / requireProfile / requireAdmin /
+  auth.ts                 # getProfile / requireProfile /
                           #   getUserAccess / requireUserManager / requireBillingManager
                           #   (request-memoized via React cache() — see "Performance")
   perf.ts                 # time(): logs how long a page's data loading took
@@ -122,7 +118,7 @@ docs/                     # Documentation set
    `requireProfile()`, loading the user's profile (and role) server-side. If
    there is no session, it redirects to `/login`.
 3. The **page** renders. Restricted pages additionally call a guard —
-   `requireAdmin()` (owner-only), or `requireUserManager()` /
+   `requireUserManager()` /
    `requireBillingManager()` (admins + HR & Management) — which redirects anyone
    without that authority back to the dashboard.
 4. Any **data access** goes through a Supabase client and is filtered by **Row
@@ -140,7 +136,7 @@ docs/                     # Documentation set
 - **Navigation as data** — the sidebar renders from `lib/navigation.tsx`. A
   module appears in the nav by adding one entry, optionally `managerOnly` (shown
   only to admins + HR & Management).
-- **Presentation reuse** — `PageHeader`, `ToolCard`, and the design tokens give
+- **Presentation reuse** — `PageHeader` and the design tokens give
   every module a consistent look without copy-pasted styling.
 
 ## Real-time and notifications
@@ -213,7 +209,7 @@ Example: adding a "Reports" module.
      return <PageHeader title="Reports" description="Operational reporting." />;
    }
    ```
-   (Use `requireAdmin()`, `requireUserManager()`, or `requireBillingManager()`
+   (Use `requireUserManager()` or `requireBillingManager()`
    instead if the module should be restricted.)
 
 2. **Add an icon** in `components/icons.tsx` (follow the existing pattern).

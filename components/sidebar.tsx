@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, useTransition, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { navItems } from "@/lib/navigation";
@@ -44,7 +44,6 @@ export function Sidebar({
   // Newest at the bottom, the way a thread reads.
   const recent = [...(stats?.chats ?? [])].reverse();
   const [open, setOpen] = useState(false);
-  const [, startTransition] = useTransition();
   // The destination of a sidebar click, until the route has committed: the pill
   // moves at once. `from` ties it to the pathname it was clicked on.
   const [target, setTarget] = useState<{ href: string; from: string } | null>(null);
@@ -98,10 +97,8 @@ export function Sidebar({
     setTarget({ href, from: pathname });
     targetTimer.current = setTimeout(() => setTarget(null), 5000);
     // The exit plays while the next page is already being fetched.
-    startTransition(() => {
-      leave(main, pathname, href);
-      router.push(href);
-    });
+    leave(main, pathname, href);
+    router.push(href);
   }
 
   const profileActive = isActive(pathname, "/profile");

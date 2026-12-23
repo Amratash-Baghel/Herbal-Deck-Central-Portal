@@ -38,11 +38,14 @@ test("large Drive attachments stay private and support authenticated range reads
   const route = load("../app/api/chat-files/route.ts", {
     "next/server": { NextResponse: Response }, "@/lib/chat-attachments": {},
     "@/lib/google-drive": drive, "./participant": { chatParticipant: async () => member },
+    "@/lib/auth": { getProfile: async () => null },
   });
   const request = {
     nextUrl: new URL("https://example.invalid/api/chat-files?path=" + chat + "/gdrive/testfile1234.mp4"),
     headers: new Headers({ range: "bytes=0-2" }),
   };
+  // Signed out: refused before the upload is read (reading it here would throw).
+  assert.equal((await route.POST({})).status, 401);
   assert.equal((await route.GET(request)).status, 403);
   assert.equal(reads, 0);
   member = true;

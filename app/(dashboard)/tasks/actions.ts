@@ -124,50 +124,6 @@ function resolveDepartment(
     : { error: "You're not in a department yet — ask an admin to add you." };
 }
 
-/**
- * Log something already finished — the line people actually write at 5:30pm.
- *
- * One insert instead of create → in progress → done, which is what everyone was
- * clicking through three times per line. `completed_at` is set here on purpose:
- * the `tasks_touch` trigger only fires BEFORE UPDATE, and `eod_summary` counts
- * completions by `completed_at`, so an insert that left it null would file an
- * end-of-day report reading zero. `started_at` stays null — a line written
- * after the fact was never "started" in the app.
- */
-export async function logDone(title: string): Promise<TaskResult> {
-  const access = await getUserAccess();
-  if (!access) return { ok: false, error: "You are not signed in." };
-
-  const trimmed = title.trim();
-  if (!trimmed) return { ok: false, error: "Write what you finished." };
-  if (trimmed.length > 200) return { ok: false, error: "Keep it under 200 characters." };
-
-  const supabase = await createClient();
-  const dept = resolveDepartment(access);
-  if ("error" in dept) return { ok: false, error: dept.error };
-
-  const { data, error } = await supabase
-    .from("tasks")
-    .insert({
-      title: trimmed,
-      department_id: dept.id,
-      created_by: access.profile.id,
-      assigned_to: access.profile.id,
-      status: "done",
-      completed_at: new Date().toISOString(),
-    })
-    .select("*")
-    .single();
-
-  if (error || !data) {
-    return { ok: false, error: error?.message ?? "Could not save that line." };
-  }
-
-  revalidatePath("/dashboard");
-  revalidatePath("/tasks");
-  return { ok: true, task: data as Task };
-}
-
 export interface CreateTaskInput {
   title: string;
   description?: string;

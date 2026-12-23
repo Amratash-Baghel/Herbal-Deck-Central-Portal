@@ -26,10 +26,10 @@ export async function GET(request: NextRequest) {
 
   // The same search (and the trending list) returns the same GIFs for a while,
   // so serve repeats from Next's data cache instead of calling Giphy again.
-  const response = await fetch(url, { next: { revalidate: 3600 } });
-  if (!response.ok) return NextResponse.json({ error: "Giphy is unavailable." }, { status: 502 });
+  const response = await fetch(url, { next: { revalidate: 3600 }, signal: AbortSignal.timeout(5000) }).catch(() => null);
+  const body = response?.ok ? await response.json().catch(() => null) : null;
+  if (!body) return NextResponse.json({ error: "Giphy is unavailable." }, { status: 502 });
 
-  const body = await response.json();
   const gifs = (body.data ?? []).flatMap((gif: { id?: string; title?: string; images?: Record<string, { url?: string }> }) => {
     const full = gif.images?.downsized?.url;
     const preview = gif.images?.fixed_width_small?.url ?? full;

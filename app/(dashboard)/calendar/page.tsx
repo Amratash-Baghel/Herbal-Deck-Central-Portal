@@ -9,6 +9,9 @@ import { monthGrid, parseMonthKey, creatableEventTypes } from "@/lib/calendar";
 import { computeDay, type ActivityLite } from "@/lib/attendance";
 import type { CalendarEvent } from "@/lib/types";
 
+/** Coming back within 20s shows the page at once. Saving anything here still refreshes it. */
+export const unstable_dynamicStaleTime = 20;
+
 type ProfileRow = {
   id: string;
   full_name: string | null;

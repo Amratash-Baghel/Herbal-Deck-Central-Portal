@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkFile, DIRECT_UPLOAD_BYTES } from "@/lib/chat-attachments";
 import { driveConfigured, uploadToDrive, driveFileFor, downloadFromDrive } from "@/lib/google-drive";
+import { getProfile } from "@/lib/auth";
 import { chatParticipant } from "./participant";
 
 /**
@@ -27,7 +28,10 @@ const INLINE_SAFE = new Set([
 
 export async function POST(request: NextRequest) {
   if (!driveConfigured()) return NextResponse.json({ error: "File storage is not configured." }, { status: 503 });
-  const form = await request.formData();
+  // Before the body is read: only signed-in people may make the server hold a file.
+  if (!(await getProfile())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const form = await request.formData().catch(() => null);
+  if (!form) return NextResponse.json({ error: "Bad upload." }, { status: 400 });
   const conversationId = String(form.get("conversationId") ?? "");
   const file = form.get("file");
   if (!UUID.test(conversationId) || !(file instanceof File)) {

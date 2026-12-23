@@ -332,7 +332,7 @@ cache (a few seconds' TTL, `unstable_cache`, etc.) for the same purpose.
 
 **Implementation:** `fetchProfileRow`, `fetchDepartmentSlugs`, and
 `getUserAccess` are wrapped in `cache()` from `react`. Every existing signature
-(`getProfile`, `requireProfile`, `requireAdmin`, `getUserAccess`,
+(`getProfile`, `requireProfile`, `getUserAccess`,
 `requireUserManager`, `requireBillingManager`) is unchanged — this is purely an
 internal memoization, not a new API.
 

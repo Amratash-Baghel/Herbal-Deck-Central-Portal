@@ -23,3 +23,10 @@ test('markup cannot be rebuilt across a removed tag', () => {
 test('plain text with angle brackets survives as text', () => {
   assert.equal(sanitizeRichText('<b>2 < 3 && 5 > 4</b>'), '<b>2 &lt; 3 && 5 &gt; 4</b>');
 });
+
+test("the description editor only ever receives cleaned markup", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const editor = await readFile(new URL("../components/tasks/rich-text-editor.tsx", import.meta.url), "utf8");
+  for (const [, value] of editor.matchAll(/innerHTML = ([^;]+);/g)) assert.match(value, /^sanitizeRichText\(/);
+  assert.equal(sanitizeRichText('<b>hi</b><img src=x onerror="x()">'), "<b>hi</b>");
+});

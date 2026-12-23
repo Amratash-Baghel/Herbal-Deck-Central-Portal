@@ -15,6 +15,17 @@ export interface MutationState {
 export type InviteState = MutationState;
 
 /**
+ * Members of HR & Management manage people and billing, so only owners add or
+ * remove them. Why someone else can't change these departments, or null.
+ */
+const HR_OWNER_ONLY = "Only an owner can add or remove HR & Management access.";
+async function hrProblem(admin: ReturnType<typeof createAdminClient>, departmentIds: string[]): Promise<string | null> {
+  const { data, error } = await admin.from("departments").select("id").eq("slug", "hr-management").maybeSingle();
+  if (error) return "Could not check the departments. Try again.";
+  return data && departmentIds.includes(data.id) ? HR_OWNER_ONLY : null;
+}
+
+/**
  * Server Action: create a new employee account (admins or HR & Management).
  *
  * Security: requireUserManager() re-verifies the caller's authority on the
@@ -57,6 +68,10 @@ export async function inviteUser(
   }
 
   const admin = createAdminClient();
+  if (!access.isAdmin) {
+    const problem = role === "hr_management" ? HR_OWNER_ONLY : await hrProblem(admin, departmentIds);
+    if (problem) return { error: problem, success: null };
+  }
 
   const { data: created, error } = await admin.auth.admin.createUser({
     email,
@@ -146,7 +161,8 @@ export async function inviteUser(
 
 /**
  * Server Action: replace a user's department memberships (admins or HR &
- * Management). Deletes existing memberships and inserts the new selection.
+ * Management). Adds the new ones before removing the old, so a failure halfway
+ * never leaves someone without a department.
  */
 export async function setUserDepartments(
   _prevState: MutationState,
@@ -175,25 +191,33 @@ export async function setUserDepartments(
     }
   }
 
-  const { error: delError } = await admin
+  const { data: current, error: readError } = await admin
     .from("profile_departments")
-    .delete()
+    .select("department_id")
     .eq("profile_id", userId);
-  if (delError) {
-    return { error: delError.message, success: null };
+  if (readError) return { error: readError.message, success: null };
+  const had = (current ?? []).map((r) => r.department_id as string);
+  const added = [...new Set(departmentIds)].filter((id) => !had.includes(id));
+  const removed = had.filter((id) => !departmentIds.includes(id));
+
+  if (!access.isAdmin) {
+    const problem = await hrProblem(admin, [...added, ...removed]);
+    if (problem) return { error: problem, success: null };
   }
 
-  if (departmentIds.length > 0) {
-    const rows = departmentIds.map((department_id) => ({
-      profile_id: userId,
-      department_id,
-    }));
-    const { error: insError } = await admin
+  if (added.length > 0) {
+    const { error } = await admin
       .from("profile_departments")
-      .insert(rows);
-    if (insError) {
-      return { error: insError.message, success: null };
-    }
+      .insert(added.map((department_id) => ({ profile_id: userId, department_id })));
+    if (error) return { error: error.message, success: null };
+  }
+  if (removed.length > 0) {
+    const { error } = await admin
+      .from("profile_departments")
+      .delete()
+      .eq("profile_id", userId)
+      .in("department_id", removed);
+    if (error) return { error: error.message, success: null };
   }
 
   revalidatePath("/employees");

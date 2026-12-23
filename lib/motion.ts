@@ -149,24 +149,19 @@ function playMounted(main: HTMLElement, dir: number) {
 }
 
 let outs: Animation[] = [];
-let hold: ((until: Promise<unknown>) => void) | null = null;
-/** DashboardMain hands over the setter that keeps the old page up until a promise settles. */
-export const onHold = (set: typeof hold) => {
-  hold = set;
-};
 
 /** Pages whose loading placeholder is prefetched, so something is always ready to follow the exit. */
 const INSTANT = /^\/(dashboard|tasks|chat|employees|reporting)$/;
 
 /**
  * Route exit (0.18s, the design's): panels drop and fade, the view nudges away,
- * the title fades. Call it inside the navigation's transition: the next page is
- * fetched and rendered meanwhile, and only its appearance waits for the exit.
+ * the title fades. It never holds the next page back: that page is fetched
+ * meanwhile, and its enter takes over the moment it is ready.
  * A page with no placeholder dims the old one instead of clearing it, so a slow
  * answer never leaves the frame empty.
  */
 export function leave(main: HTMLElement, from: string, to: string) {
-  if (reduced() || !hold) return;
+  if (reduced()) return;
   outs.forEach((a) => a.cancel());
   const gone = INSTANT.test(to) ? 0 : 0.35;
   const dir = routeDir(from, to);
@@ -185,7 +180,6 @@ export function leave(main: HTMLElement, from: string, to: string) {
       outs = [...mine, ...run([...cs, ...q(main, ".s23-ph")], { opacity: 0 }, { opacity: 0.35 }, { d: 0.2, e: ease("p3"), fill: "forwards" })];
     }, 320);
   }
-  hold(Promise.allSettled(mine.map((a) => a.finished)));
   // A navigation that stalls or fails gives the page back.
   setTimeout(() => {
     if (outs.some((a) => mine.includes(a))) stay();

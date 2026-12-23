@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { sanitizeRichText } from "@/lib/rich-text";
 
 const TOOLS: { cmd: string; label: string; title: string; className?: string }[] = [
   { cmd: "bold", label: "B", title: "Bold", className: "font-bold" },
@@ -30,7 +31,7 @@ export function RichTextEditor({
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (ref.current) ref.current.innerHTML = initialValue || "";
+    if (ref.current) ref.current.innerHTML = sanitizeRichText(initialValue);
     // Seed once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -59,7 +59,7 @@ export default async function EmployeesPage() {
       />
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_1.1fr]">
-        <InviteUserForm departments={departments} />
+        <InviteUserForm departments={departments} isAdmin={access.isAdmin} />
         <EmployeeList
           employees={employees}
           departments={departments}

@@ -46,22 +46,6 @@ export function sanitizeRichText(input: string | null | undefined): string {
   return out.trim();
 }
 
-/**
- * Plain-text preview of rich content (for line-clamped card previews and any
- * place that shouldn't render markup). Strips tags and collapses whitespace.
- */
-export function richTextToPlain(input: string | null | undefined): string {
-  if (!input) return "";
-  return input
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 /** True if the (sanitised) content actually contains formatting markup. */
 export function hasMarkup(input: string | null | undefined): boolean {
   return Boolean(input && /<[a-z]/i.test(input));

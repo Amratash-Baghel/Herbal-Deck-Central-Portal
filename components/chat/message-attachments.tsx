@@ -146,10 +146,14 @@ export function MessageAttachments({
   supabase: SupabaseClient;
   attachments: MessageAttachment[];
 }) {
-  if (!attachments || attachments.length === 0) return null;
+  // A message can be stored without going through the app, so skip anything that isn't a file.
+  const files = Array.isArray(attachments)
+    ? attachments.filter((a) => typeof a?.path === "string" && typeof a.name === "string")
+    : [];
+  if (files.length === 0) return null;
   return (
     <div className="mt-1.5 flex flex-col gap-1.5">
-      {attachments.map((att) =>
+      {files.map((att) =>
         // SVGs sent before previews existed were stored as plain files.
         att.kind === "image" || att.mime === "image/svg+xml" ? (
           <ImageAttachment key={att.path} supabase={supabase} att={att} />
