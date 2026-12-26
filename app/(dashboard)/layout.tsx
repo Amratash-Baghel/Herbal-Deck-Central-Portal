@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { headers } from "next/headers";
@@ -7,6 +8,7 @@ import { Sidebar } from "@/components/sidebar";
 import { NotificationsProvider } from "@/components/notifications/notifications-provider";
 import { NotificationToaster } from "@/components/notifications/notification-toaster";
 import { DashboardMain } from "@/components/dashboard-main";
+import { RouteSkeleton } from "@/components/route-skeleton";
 import { ShellToolbar } from "@/components/shell-toolbar";
 import { ShellStatsProvider } from "@/components/shell-stats";
 import { loadShellStats, type ShellScope } from "@/lib/shell-stats";
@@ -81,7 +83,10 @@ export default async function DashboardLayout({
           />
           <DashboardMain className="flex-1 px-1.5 py-3">
             <ShellToolbar />
-            {children}
+            {/* For a full page load only. Changing page keeps the old one on
+                screen until the next is ready: React never brings back the
+                placeholder of a boundary that has already been shown. */}
+            <Suspense fallback={<RouteSkeleton />}>{children}</Suspense>
           </DashboardMain>
         </div>
         <NotificationToaster />

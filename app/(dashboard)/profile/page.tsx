@@ -5,9 +5,6 @@ import { AvatarUpload } from "@/components/avatar-upload";
 import { ChangePasswordCard } from "@/components/change-password-card";
 import { ProfileNameForm } from "@/components/profile-name-form";
 
-/** Coming back within 20s shows the page at once. Saving anything here still refreshes it. */
-export const unstable_dynamicStaleTime = 20;
-
 function roleLabel(role: string): string {
   if (role === "team_lead") return "Team Lead";
   if (role === "admin") return "Admin";

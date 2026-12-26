@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useNotifications } from "@/components/notifications/notifications-provider";
 import { NotificationTypeIcon } from "@/components/notifications/notification-icon";
 import { BellIcon, SpeakerIcon, SpeakerOffIcon } from "@/components/icons";
+import { openAlert } from "@/lib/navigation-intent";
 import { timeAgo } from "@/lib/time";
 import type { Notification } from "@/lib/types";
 
@@ -34,7 +35,7 @@ export function NotificationBell({ compact = false }: { compact?: boolean }) {
   function open_(n: Notification) {
     markRead(n.id);
     setOpen(false);
-    if (n.link) router.push(n.link);
+    if (n.link) openAlert(router, n.link);
   }
 
   // Close the panel on resize/Escape — deliberately NOT on scroll. The panel is

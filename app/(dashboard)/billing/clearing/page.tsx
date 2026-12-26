@@ -192,7 +192,7 @@ export default async function ClearingPage({
 
       {/* Department panels */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        <Link
+        <Link prefetch={false}
           href={hrefWith(current, { dept: undefined })}
           className={`rounded-2xl border p-4 transition hover:border-primary/40 ${
             !current.dept ? "border-primary bg-accent" : "bg-card"
@@ -208,7 +208,7 @@ export default async function ClearingPage({
           const summary = totals ? `${stats.count} · ${formatMoney(stats.total, "INR")}` : "Totals unavailable";
           const active = current.dept === d.id;
           return (
-            <Link
+            <Link prefetch={false}
               key={d.id}
               href={hrefWith(current, { dept: d.id })}
               style={{ borderLeftColor: deptStripe.get(d.id) }}
@@ -233,7 +233,7 @@ export default async function ClearingPage({
             const count =
               tab.value === "" ? allCount : totals ? statusTotal.get(tab.value) ?? 0 : null;
             return (
-              <Link
+              <Link prefetch={false}
                 key={tab.value || "all"}
                 href={hrefWith(current, { status: tab.value || undefined })}
                 className={`rounded-xl border px-3 py-1.5 text-sm font-medium transition ${
@@ -254,7 +254,7 @@ export default async function ClearingPage({
         {SORTS.map((s) => {
           const active = (current.sort ?? "date_desc") === s.value;
           return (
-            <Link
+            <Link prefetch={false}
               key={s.value}
               href={hrefWith(current, { sort: s.value })}
               className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${

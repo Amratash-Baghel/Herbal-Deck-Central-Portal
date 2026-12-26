@@ -163,7 +163,7 @@ export function EmployeeList({
                   </div>
 
                   <div className="mt-2 flex flex-wrap items-center gap-3">
-                    <Link
+                    <Link prefetch={false}
                       href={`/reporting/employees/${e.id}`}
                       className="inline-flex items-center gap-1.5 text-xs font-medium text-primary transition hover:underline"
                     >

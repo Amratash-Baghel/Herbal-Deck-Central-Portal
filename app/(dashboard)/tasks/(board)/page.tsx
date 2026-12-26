@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getUserAccess, type UserAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -28,8 +27,7 @@ const toPerson = (p: ProfileRow): Person => ({
 
 /**
  * My Board — the signed-in user's personal kanban of tasks they created or were
- * assigned. The end-of-day shortcut and the board stream in separately, so the
- * report never waits for the board.
+ * assigned. The end-of-day shortcut and the board load side by side.
  */
 export default async function TasksPage() {
   const access = await getUserAccess();
@@ -45,19 +43,11 @@ export default async function TasksPage() {
           // Everyone who files an EOD gets the shortcut — employees, team
           // leads, HR & Management. Owner-level accounts don't file one.
           !access.isAdmin && (
-            <Suspense
-              fallback={
-                <div role="status" aria-label="Loading today’s report" className="h-9 w-[132px] shrink-0 animate-pulse rounded-xl bg-muted" />
-              }
-            >
-              <EodShortcut me={access.profile.id} today={today} />
-            </Suspense>
+            <EodShortcut me={access.profile.id} today={today} />
           )
         }
       />
-      <Suspense fallback={<BoardWaiting />}>
-        <Board access={access} today={today} />
-      </Suspense>
+      <Board access={access} today={today} />
     </>
   );
 }
@@ -66,25 +56,6 @@ export default async function TasksPage() {
 async function EodShortcut({ me, today }: { me: string; today: string }) {
   const lookup = await time("tasks:report", async () => loadMyEod(await createClient(), me, today));
   return <EodQuickSubmit date={today} lookup={lookup} />;
-}
-
-/** The three wells of the loading placeholder (components/route-skeleton.tsx), under the real title. */
-function BoardWaiting() {
-  return (
-    <div role="status" aria-label="Loading your tasks" className="animate-pulse">
-      <div className="mb-4 h-[34px] w-[88px] rounded-lg bg-muted" />
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {[4, 3, 3].map((notes, col) => (
-          <div key={col} className="col-well flex flex-col gap-3 rounded-3xl border bg-muted p-3">
-            <div className="h-5" />
-            {Array.from({ length: notes }, (_, i) => (
-              <div key={i} className="h-20 rounded-xl bg-background/70" />
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 /**

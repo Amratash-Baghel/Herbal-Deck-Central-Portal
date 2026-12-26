@@ -62,7 +62,7 @@ export function EodQuickSubmit({
 
           <EodNoteForm date={date} lookup={lookup} />
 
-          <Link
+          <Link prefetch={false}
             href="/tasks/reports"
             className="mt-4 inline-block text-xs font-medium text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline"
           >

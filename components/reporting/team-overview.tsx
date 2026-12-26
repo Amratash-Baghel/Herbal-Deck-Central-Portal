@@ -140,7 +140,7 @@ export function TeamOverview({
                     </td>
                     <td className="px-3 py-2.5">
                       {r.eodSubmittedAt ? (
-                        <Link
+                        <Link prefetch={false}
                           href={`/reporting/eod?employee=${r.id}&date=${today}`}
                           className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-primary transition hover:underline"
                         >
@@ -160,7 +160,7 @@ export function TeamOverview({
                       {r.completedToday}
                     </td>
                     <td className="px-3 py-2.5 text-right">
-                      <Link
+                      <Link prefetch={false}
                         href={`/reporting/employees/${r.id}`}
                         className="text-xs font-medium text-primary transition hover:underline"
                       >

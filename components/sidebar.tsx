@@ -12,6 +12,7 @@ import { useNotifications } from "@/components/notifications/notifications-provi
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { ChatIcon, LogoutIcon, SendIcon } from "@/components/icons";
 import { NavPending } from "@/components/nav-pending";
+import { usePrefetchOnIntent } from "@/lib/navigation-intent";
 import { leave, movePill, reduced, stay } from "@/lib/motion";
 import type { Profile } from "@/lib/types";
 
@@ -38,6 +39,7 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  usePrefetchOnIntent();
   const { notifications } = useNotifications();
   const { stats } = useShellStats();
   const chats = notifications.filter(n=>!n.read_at && (n.type==="message" || n.type==="mention"));
@@ -137,6 +139,7 @@ export function Sidebar({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={false} // usePrefetchOnIntent does it
                 data-k={item.href}
                 data-active={key === item.href}
                 onClick={(e) => onNavClick(e, item.href)}
@@ -161,6 +164,7 @@ export function Sidebar({
         {/* Chat card: a way into Chat from every page. */}
         <Link
           href="/chat"
+          prefetch={false}
           onClick={(e) => onNavClick(e, "/chat")}
           aria-label="Open chat"
           className="mt-auto flex flex-col gap-2.5 rounded-[22px] bg-soft px-3 pb-2.5 pt-3.5 text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -207,6 +211,7 @@ export function Sidebar({
         <div className="flex flex-col gap-0.5 pt-2.5">
           <Link
             href="/profile"
+            prefetch={false}
             onClick={(e) => onNavClick(e, "/profile")}
             aria-current={profileActive ? "page" : undefined}
             className={`flex items-center gap-3 rounded-full px-4 py-2.5 text-left transition-colors hover:bg-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${

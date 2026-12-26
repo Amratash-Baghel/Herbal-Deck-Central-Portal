@@ -56,7 +56,7 @@ export function DeptInvoicesList({
         <div className="flex flex-wrap items-center gap-1">
           <span className="mr-1 text-xs text-muted-foreground">Sort:</span>
           {DEPT_SORTS.map((s) => (
-            <Link
+            <Link prefetch={false}
               key={s.value}
               href={sortHref(s.value)}
               aria-current={sort === s.value ? "true" : undefined}

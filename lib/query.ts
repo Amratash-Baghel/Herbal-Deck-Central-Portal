@@ -4,17 +4,22 @@ type Page<T> = { data: T[] | null; error: { code?: string; message: string } | n
 const PAGE = 1000;
 
 /**
- * Every row of a query, a page at a time. `read` must order by something unique
+ * Every row of a query. The first page goes alone, because it is nearly always
+ * the only one; after that, four at a time. `read` must order by something unique
  * so pages can't overlap. Stops at the first error and returns it: a partial
  * list is never passed off as complete.
  */
 export async function fetchAll<T>(read: (from: number, to: number) => PromiseLike<Page<T>>): Promise<Page<T>> {
   const rows: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await read(from, from + PAGE - 1);
-    if (error) return { data: null, error };
-    rows.push(...(data ?? []));
-    if ((data?.length ?? 0) < PAGE) return { data: rows, error: null };
+  for (let next = 0, width = 1; ; next += width, width = 4) {
+    const pages = await Promise.all(
+      Array.from({ length: width }, (_, i) => read((next + i) * PAGE, (next + i + 1) * PAGE - 1)),
+    );
+    for (const { data, error } of pages) {
+      if (error) return { data: null, error };
+      rows.push(...(data ?? []));
+      if ((data?.length ?? 0) < PAGE) return { data: rows, error: null };
+    }
   }
 }
 

@@ -453,20 +453,9 @@ export function useLiveChat(meId:string, initial:ConversationSummary[], initialD
   },[supabase,meId,selected,refreshParticipants]);
   useEffect(()=>{void markRead();},[base,markRead]);
   useEffect(()=>()=>setActiveConversation(null),[setActiveConversation]);
-  // Back and Forward show the page as it was, with the unread counts from before
-  // this visit. So if something was read, refresh the page they lead to, once.
-  // Links fetch their page anyway, and the open chat is never refreshed.
-  useEffect(()=>{
-    let traversed=false;
-    const onPop=()=>{traversed=true;};
-    window.addEventListener("popstate",onPop);
-    // The router hears the event first and can unmount the chat before onPop
-    // runs, so look once the event is over.
-    return ()=>{setTimeout(()=>{
-      window.removeEventListener("popstate",onPop);
-      if(traversed) void lastRead.current?.then(()=>router.refresh());
-    });};
-  },[router]);
+  // A reused page (Back, or a link within 30s) has the unread counts from before
+  // this visit. So if something was read, refresh the page we leave for, once.
+  useEffect(()=>()=>{void lastRead.current?.then(()=>router.refresh());},[router]);
   const setAtBottom = (value:boolean) => {atBottom.current=value;setActiveConversation(value && !windowedRef.current ? selectedRef.current || null : null);};
   return {supabase,conversations,directory,selected,base,loading,loadError,advanced,connection,participants,unreadAfter,pinnedMessages,windowed,hasOlder,olderBusy,select,sync,loadOlder,accept,refreshConversations,markRead,setAtBottom,showMessage,latest};
 }

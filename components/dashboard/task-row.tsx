@@ -40,7 +40,7 @@ export function TaskRow({ id, title, dotClass, to, actionLabel, meta }: {
   return (
     <li className="studio-row">
       <span className={`h-2.5 w-2.5 shrink-0 rounded-full border ${dotClass}`} aria-hidden="true" />
-      <Link href={`/tasks#task-${id}`} title={title} className="min-w-0 flex-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <Link prefetch={false} href={`/tasks#task-${id}`} title={title} className="min-w-0 flex-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <span className="block truncate">{title}</span>
         {(error || meta) && (
           <span role={error ? "alert" : undefined} className={`block truncate text-xs font-normal ${error ? "text-red-600 dark:text-red-400" : "text-muted-foreground"}`}>

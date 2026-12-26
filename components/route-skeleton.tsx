@@ -4,24 +4,12 @@ import { usePathname } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 
 /**
- * The instant placeholder for the portal's heavier pages (My Board, Billing →
- * Clear, Dashboard, Chat, Reporting, Employee Management), rendered by their `loading.tsx`. Those pages take a few hundred
- * milliseconds to arrive and draw, and a click used to leave the old page
- * frozen for all of it. Their loading boundary is
- * prefetched with the link, so this appears on the frame of the click and the
- * real page replaces it.
+ * What a full page load shows until the page's data arrives (the dashboard
+ * layout's one loading boundary). Changing page never shows it.
  *
- * Only the slow pages get one on purpose: React holds a loading placeholder on
- * screen for ~300 ms before revealing the content, so on a page that arrives
- * in ~70 ms a skeleton would make the real content come later, not sooner.
- * Everywhere else the sidebar's pending dot (components/nav-pending.tsx)
- * covers a slow click.
- *
- * It borrows the page's own furniture — PageHeader's rhythm, the board's
- * corkboard wells — in the quiet `bg-muted` pulse the dashboard already uses
- * for its streaming sections, so the swap to real content moves as little as
- * possible. The pathname is the destination (the URL updates as soon as the
- * placeholder shows), which picks the shape.
+ * It borrows the page's own furniture (PageHeader's rhythm, the board's
+ * corkboard wells) in the quiet `bg-muted` pulse, so the swap to real content
+ * moves as little as possible. The pathname picks the shape.
  */
 export function RouteSkeleton() {
   const pathname = usePathname();

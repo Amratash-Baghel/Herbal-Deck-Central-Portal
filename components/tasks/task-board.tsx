@@ -32,6 +32,7 @@ import {
   ChevronDownIcon,
 } from "@/components/icons";
 import { TASK_FILTERS, inTaskFilter, taskFilter } from "@/lib/task-filter";
+import { markOutdated } from "@/lib/navigation-intent";
 import { newer, pendingChanges } from "@/lib/task-moves";
 import { perfEnd, perfStart } from "@/lib/client-perf";
 import type { Task, TaskStatus } from "@/lib/types";
@@ -204,6 +205,7 @@ export function TaskBoard({
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "tasks", filter: `id=in.(${watchKey})` },
         (payload) => {
+          markOutdated();
           const next = payload.new as Partial<Task> & { id: string };
           if (!changes.receive(next as Partial<Task> & { id: string; updated_at: string })) return;
           setTasks((prev) => prev.map((t) => (t.id === next.id ? newer(t, { ...t, ...next }) : t)));

@@ -5,7 +5,7 @@
 //   node scripts/stage/api.mjs <folder with node_modules/pg> <database> <port> [pg port]
 // POST /__ctl {latency, slow: [[text, ms]], fail: [text], reset} changes delays and faults;
 // GET /__ctl returns the request log. Any password signs in user<N>@example.test.
-import { createHmac, randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign as signWith, verify } from "node:crypto";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -15,9 +15,11 @@ const pg = createRequire(resolve(pgRoot, "package.json"))("pg");
 const { WebSocketServer } = createRequire(import.meta.url)("next/dist/compiled/ws");
 pg.types.setTypeParser(114, (v) => v); // json stays text
 const conn = { host: "127.0.0.1", port: Number(pgPort), user: "hdtest", database };
-const pool = new pg.Pool({ ...conn, max: 12 }); // about what a small Supabase project has
+const pool = new pg.Pool({ ...conn, max: 12, idleTimeoutMillis: 0 }); // about what a small Supabase project has
 const lit = pg.escapeLiteral, name = (s) => pg.escapeIdentifier(s.trim());
-const MAX_ROWS = 1000, SECRET = "stage-only";
+const MAX_ROWS = 1000;
+// ES256 like the live project, so the app checks sessions itself instead of asking here each time.
+const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" }), KID = "stage";
 const ctl = { latency: 0, slow: [], fail: [] };
 let log = [];
 
@@ -100,15 +102,16 @@ function selection(table, source, select, params, extra = {}) {
 }
 
 const b64 = (x) => Buffer.from(typeof x === "string" ? x : JSON.stringify(x)).toString("base64url");
-const sign = (s) => createHmac("sha256", SECRET).update(s).digest("base64url");
+const sign = (s) => signWith("sha256", Buffer.from(s), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
+const signed = (s, sig) => verify("sha256", Buffer.from(s), { key: publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(sig, "base64url"));
 function jwt(user) {
-  const now = Math.floor(Date.now() / 1000), body = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: user.id, email: user.email, role: "authenticated", aud: "authenticated", session_id: randomUUID(), amr: [{ method: "password", timestamp: now }], iat: now, exp: now + 36000 })}`;
+  const now = Math.floor(Date.now() / 1000), body = `${b64({ alg: "ES256", typ: "JWT", kid: KID })}.${b64({ sub: user.id, email: user.email, role: "authenticated", aud: "authenticated", session_id: randomUUID(), amr: [{ method: "password", timestamp: now }], iat: now, exp: now + 36000 })}`;
   return `${body}.${sign(body)}`;
 }
 function identity(token) {
   if (token === "service") return { role: "service_role", sub: "" };
   const [h, p, s] = (token ?? "").split(".");
-  if (!s || s !== sign(`${h}.${p}`)) return { role: "anon", sub: "" };
+  if (!s || !signed(`${h}.${p}`, s)) return { role: "anon", sub: "" };
   return { role: "authenticated", ...JSON.parse(Buffer.from(p, "base64url")) };
 }
 async function as(who, sql) {
@@ -177,6 +180,7 @@ async function handle(req, url, body) {
     const b = JSON.parse(body), u = await userOf(b.refresh_token ? `id = ${lit(b.refresh_token)}` : `email = ${lit(String(b.email))}`);
     return u ? [200, { access_token: jwt(u), token_type: "bearer", expires_in: 36000, expires_at: Math.floor(Date.now() / 1000) + 36000, refresh_token: u.id, user: publicUser(u) }] : [400, { error_code: "invalid_credentials", msg: "Invalid login credentials" }];
   }
+  if (url.pathname === "/auth/v1/.well-known/jwks.json") return [200, { keys: [{ ...publicKey.export({ format: "jwk" }), alg: "ES256", use: "sig", key_ops: ["verify"], kid: KID }] }];
   if (url.pathname === "/auth/v1/user") { const u = who.sub && await userOf(`id = ${lit(who.sub)}`); return u ? [200, publicUser(u)] : [401, { msg: "no user" }]; }
   if (url.pathname.startsWith("/storage/v1/object/sign/")) { const { paths = [] } = JSON.parse(body); return [200, paths.map((path) => ({ path, error: null, signedURL: `/object/sign/x/${path}?token=t` }))]; }
   if (url.pathname.startsWith("/storage/v1/")) return [404, { message: "not found" }];

@@ -1,5 +1,5 @@
 import { requireReportViewer } from "@/lib/auth";
-import { ReportingTabs } from "@/components/reporting/reporting-tabs";
+import { SectionTabs } from "@/components/section-tabs";
 
 /**
  * Reporting shell — admins, HR & Management, and team leads. Team leads see
@@ -16,7 +16,15 @@ export default async function ReportingLayout({
 
   return (
     <>
-      <ReportingTabs />
+      <SectionTabs
+        label="Reporting"
+        tabs={[
+          { href: "/reporting", label: "Team Overview" },
+          { href: "/reporting/attendance", label: "Attendance" },
+          { href: "/reporting/eod", label: "EOD Reports" },
+          { href: "/reporting/employees", label: "Employee Reviews" },
+        ]}
+      />
       {children}
     </>
   );

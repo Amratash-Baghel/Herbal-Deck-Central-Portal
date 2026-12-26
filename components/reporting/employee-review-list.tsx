@@ -99,7 +99,7 @@ export function EmployeeReviewList({
       <ul className="divide-y">
         {filtered.map((r) => (
           <li key={r.id}>
-            <Link
+            <Link prefetch={false}
               href={`/reporting/employees/${r.id}`}
               className="flex items-center gap-3 px-6 py-3.5 transition hover:bg-accent/50"
             >

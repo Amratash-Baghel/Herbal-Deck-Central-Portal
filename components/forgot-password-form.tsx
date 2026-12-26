@@ -68,7 +68,7 @@ export function ForgotPasswordForm({ defaultEmail }: { defaultEmail?: string }) 
 
       {!state.success && <SubmitButton />}
 
-      <Link
+      <Link prefetch={false}
         href="/login"
         className="-my-2 inline-flex min-h-11 items-center justify-center rounded-lg text-[13px] font-medium text-muted-foreground transition hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >

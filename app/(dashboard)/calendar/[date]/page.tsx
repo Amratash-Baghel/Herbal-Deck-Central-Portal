@@ -70,7 +70,7 @@ export default async function DayReportPage({
   return (
     <>
       <div className="mb-2">
-        <Link
+        <Link prefetch={false}
           href={`/calendar?m=${date.slice(0, 7)}`}
           className="text-xs font-medium text-muted-foreground transition hover:text-foreground"
         >
@@ -223,7 +223,7 @@ async function TeamDay({
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td className="px-4 py-2 font-medium">
-                    <Link href={`/reporting/employees/${r.id}`} className="transition hover:text-primary">
+                    <Link prefetch={false} href={`/reporting/employees/${r.id}`} className="transition hover:text-primary">
                       {r.name}
                     </Link>
                   </td>

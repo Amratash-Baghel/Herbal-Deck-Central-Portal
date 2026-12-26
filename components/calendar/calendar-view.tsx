@@ -99,7 +99,7 @@ export function CalendarView({
       {/* Toolbar */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-1">
-          <Link
+          <Link prefetch={false}
             href={`/calendar?m=${shiftMonthKey(monthKey, -1)}`}
             aria-label="Previous month"
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition hover:bg-accent hover:text-foreground"
@@ -107,7 +107,7 @@ export function CalendarView({
             <ChevronLeftIcon className="h-4 w-4" />
           </Link>
           <span className="w-40 text-center text-sm font-semibold">{monthKeyLabel(monthKey)}</span>
-          <Link
+          <Link prefetch={false}
             href={`/calendar?m=${shiftMonthKey(monthKey, 1)}`}
             aria-label="Next month"
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-muted-foreground transition hover:bg-accent hover:text-foreground"
@@ -115,7 +115,7 @@ export function CalendarView({
             <ChevronRightIcon className="h-4 w-4" />
           </Link>
         </div>
-        <Link
+        <Link prefetch={false}
           href="/calendar"
           className="rounded-lg border px-2.5 py-1.5 text-xs font-medium transition hover:bg-accent"
         >
@@ -282,7 +282,7 @@ export function CalendarView({
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3">
               {selected <= todayISO ? (
-                <Link
+                <Link prefetch={false}
                   href={`/calendar/${selected}`}
                   className="inline-flex items-center gap-1 text-sm font-medium text-primary transition hover:underline"
                 >

@@ -150,20 +150,16 @@ function playMounted(main: HTMLElement, dir: number) {
 
 let outs: Animation[] = [];
 
-/** Pages whose loading placeholder is prefetched, so something is always ready to follow the exit. */
-const INSTANT = /^\/(dashboard|tasks|chat|employees|reporting)$/;
-
 /**
- * Route exit (0.18s, the design's): panels drop and fade, the view nudges away,
- * the title fades. It never holds the next page back: that page is fetched
- * meanwhile, and its enter takes over the moment it is ready.
- * A page with no placeholder dims the old one instead of clearing it, so a slow
- * answer never leaves the frame empty.
+ * Route exit (0.18s, the design's): panels drop and dim, the view nudges away.
+ * It never holds the next page back: that page is fetched meanwhile, and its
+ * enter takes over the moment it is ready. The old page stays readable until
+ * then, so a slow answer never leaves the frame empty.
  */
 export function leave(main: HTMLElement, from: string, to: string) {
   if (reduced()) return;
   outs.forEach((a) => a.cancel());
-  const gone = INSTANT.test(to) ? 0 : 0.35;
+  const gone = 0.35;
   const dir = routeDir(from, to);
   const cs = q(main, CARD).filter((e) => !e.parentElement?.closest(CARD) && inView(e));
   const amt = Math.min(0.06, 0.008 * Math.max(0, cs.length - 1));
@@ -173,16 +169,9 @@ export function leave(main: HTMLElement, from: string, to: string) {
     ...run(q(main, ".s23-ph"), { opacity: 1, transform: "none" }, { opacity: gone, transform: "translateY(-6px)" }, { d: 0.144, e: ease("p1in"), fill: "forwards" }),
   ];
   outs = mine;
-  // The placeholder wasn't ready after all: show the old page dimmed, not an empty frame.
-  if (!gone) {
-    setTimeout(() => {
-      if (outs !== mine) return;
-      outs = [...mine, ...run([...cs, ...q(main, ".s23-ph")], { opacity: 0 }, { opacity: 0.35 }, { d: 0.2, e: ease("p3"), fill: "forwards" })];
-    }, 320);
-  }
   // A navigation that stalls or fails gives the page back.
   setTimeout(() => {
-    if (outs.some((a) => mine.includes(a))) stay();
+    if (outs === mine) stay();
   }, 4000);
 }
 

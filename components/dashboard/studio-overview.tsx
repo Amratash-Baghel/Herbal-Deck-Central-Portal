@@ -288,10 +288,10 @@ export async function StudioOverview({ today }: { today: string }) {
           <div className="flex items-center justify-between gap-2.5">
             <b>{attendanceKnown ? `${attended.length} / ${people.size}` : "—"}</b>
             <span className="flex gap-1.5">
-              <Link href="/reporting/attendance" aria-label="Open attendance" title="Attendance">
+              <Link prefetch={false} href="/reporting/attendance" aria-label="Open attendance" title="Attendance">
                 <UsersIcon className="size-3.5" />
               </Link>
-              <Link href="/reporting/eod" aria-label="Open end-of-day reports" title="End-of-day reports">
+              <Link prefetch={false} href="/reporting/eod" aria-label="Open end-of-day reports" title="End-of-day reports">
                 <ReportingIcon className="size-3.5" />
               </Link>
             </span>
@@ -312,7 +312,7 @@ export async function StudioOverview({ today }: { today: string }) {
             const p = people.get(l.employee_id)!;
             const s = state(l);
             return (
-              <Link href={"/reporting/employees/" + p.id} className="studio-person" key={p.id}>
+              <Link prefetch={false} href={"/reporting/employees/" + p.id} className="studio-person" key={p.id}>
                 <span className="studio-dot" style={{ "--dot": s.dot } as CSSProperties}>
                   <Avatar
                     name={p.full_name || "Employee"}

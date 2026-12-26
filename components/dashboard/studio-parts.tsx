@@ -35,7 +35,7 @@ export function Heading({
   icon: ReactNode;
 }) {
   return (
-    <Link href={href} className="studio-label">
+    <Link prefetch={false} href={href} className="studio-label">
       <span className="studio-icon">{icon}</span>
       <span>
         <strong role="heading" aria-level={2}>{title}</strong>
@@ -68,7 +68,7 @@ export function Hero({
           <SplitText text={headline} />
         </h2>
         {feature && (
-          <Link href={feature.href} className="studio-feature">
+          <Link prefetch={false} href={feature.href} className="studio-feature">
             <Avatar
               name={feature.who}
               path={null}
@@ -85,7 +85,7 @@ export function Hero({
           </Link>
         )}
       </div>
-      <Link
+      <Link prefetch={false}
         href={ring.href}
         className="studio-ring"
         aria-label={ring.name}
@@ -115,7 +115,7 @@ export function Metrics({ items }: { items: readonly Metric[] }) {
       {items.map(([label, value, caption, href, Icon]) => (
         // The sidebar already prefetches /tasks. A second copy per filter costs two
         // requests per card on every visit and measured no faster to open.
-        <Link data-m="kpi" key={label} href={href} prefetch={href.includes("?") ? false : undefined}>
+        <Link prefetch={false} data-m="kpi" key={label} href={href}>
           <span>
             <Icon className="size-[13px]" />
             {label}
@@ -131,7 +131,7 @@ export function Metrics({ items }: { items: readonly Metric[] }) {
 export type AgendaItem = { when: string; title: string; meta: string; href: string; tone?: "late" | "today" };
 export const Agenda = ({ items }: { items: AgendaItem[] }) =>
   items.map((a, i) => (
-    <Link key={i} className={`studio-agenda ${a.tone ? "is-" + a.tone : ""}`} href={a.href}>
+    <Link prefetch={false} key={i} className={`studio-agenda ${a.tone ? "is-" + a.tone : ""}`} href={a.href}>
       <time>{a.when}</time>
       <i />
       <span>

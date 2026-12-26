@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useNotifications } from "@/components/notifications/notifications-provider";
 import { NotificationTypeIcon } from "@/components/notifications/notification-icon";
+import { openAlert } from "@/lib/navigation-intent";
 import type { Notification } from "@/lib/types";
 
 const TOAST_MS = 6000;
@@ -32,7 +33,7 @@ export function NotificationToaster() {
           onOpen={() => {
             markRead(t.id);
             dismissToast(t.id);
-            if (t.link) router.push(t.link);
+            if (t.link) openAlert(router, t.link);
           }}
         />
       ))}
@@ -73,13 +74,16 @@ function Banner({
     startY.current = e.clientY;
     moved.current = false;
     setDragging(true);
-    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (startY.current === null) return;
     const dy = e.clientY - startY.current;
-    if (Math.abs(dy) > 4) moved.current = true;
+    if (Math.abs(dy) > 4 && !moved.current) {
+      moved.current = true;
+      // Only once it is a swipe: capturing at the press would take the click from the button.
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
     // Upward travel is free; downward resists, as the banner has nowhere to go.
     setDrag(dy < 0 ? dy : Math.min(dy * 0.3, 18));
   };

@@ -1,5 +1,5 @@
 import { getUserAccess } from "@/lib/auth";
-import { TasksTabs } from "@/components/tasks-tabs";
+import { SectionTabs } from "@/components/section-tabs";
 
 /**
  * Shared chrome for Tasks & Reporting: the sub-navigation tabs. The "Manage"
@@ -15,7 +15,17 @@ export default async function TasksLayout({
 
   return (
     <>
-      <TasksTabs canManage={Boolean(access?.canManageUsers)} />
+      <SectionTabs
+        label="Tasks"
+        look="pill"
+        tabs={[
+          { href: "/tasks", label: "My Board" },
+          { href: "/tasks/team", label: "Team" },
+          { href: "/tasks/scheduler", label: "Scheduler" },
+          { href: "/tasks/reports", label: "Reports" },
+          ...(access?.canManageUsers ? [{ href: "/tasks/manage", label: "Manage" }] : []),
+        ]}
+      />
       {children}
     </>
   );

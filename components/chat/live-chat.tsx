@@ -481,7 +481,7 @@ export function LiveChat({ me, directory: initialDirectory, conversations: initi
     cancelLongPress: () => cancelLongPress(),
   });
   // The header is a sibling of the workspace so it shares the shell toolbar's row.
-  return <><PageHeader title="Chat" action={<Link href="/profile" className="cp-profile-link" title="Change your profile picture">{avatar(me.id,false,"message")}<span>My picture</span></Link>}/>
+  return <><PageHeader title="Chat" action={<Link prefetch={false} href="/profile" className="cp-profile-link" title="Change your profile picture">{avatar(me.id,false,"message")}<span>My picture</span></Link>}/>
   <section className={`cp-page ${panel ? "has-panel" : ""}`} aria-label="Team chat">
     {storageError && <p role="alert">Browser storage is full or unavailable. Changes will last until this page is closed.</p>}
     <div className={`cp-workspace ${mobileThread ? "cp-thread-open" : ""}`}>

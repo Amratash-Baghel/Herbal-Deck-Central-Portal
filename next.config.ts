@@ -16,7 +16,13 @@ const nextConfig: NextConfig = {
       ],
     }];
   },
-  experimental: { serverActions: { bodySizeLimit: "6mb" } },
+  experimental: {
+    serverActions: { bodySizeLimit: "6mb" },
+    // A page opened or prefetched in the last 30s is shown again at once, from
+    // this tab's memory only. Every save clears it (revalidatePath or refresh),
+    // and so do alerts, chat reads and live board changes.
+    staleTimes: { dynamic: 30, static: 30 },
+  },
 };
 
 export default nextConfig;

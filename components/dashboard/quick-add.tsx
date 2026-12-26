@@ -140,7 +140,7 @@ export function QuickAdd({
             <CheckIcon className="size-3.5" />
             {opening && !options ? "Loading…" : "New task"}
           </button>
-          {invoice && <Link
+          {invoice && <Link prefetch={false}
             className="inline-flex h-[34px] items-center gap-2 rounded-full bg-inv px-[18px] font-semibold text-on-inv transition hover:opacity-85 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             href="/billing/generate"
             aria-label="Create an invoice"

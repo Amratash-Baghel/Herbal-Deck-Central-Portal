@@ -5,9 +5,6 @@ import { PageHeader } from "@/components/page-header";
 import { BillingIcon } from "@/components/icons";
 import { formatMoney } from "@/lib/money";
 
-/** Coming back within 20s shows the page at once. Saving anything here still refreshes it. */
-export const unstable_dynamicStaleTime = 20;
-
 /**
  * Billing overview — the three tools (generate, post, clear) plus, for the
  * people who own the numbers, a roll-up of what the other tabs contain. The
@@ -112,7 +109,7 @@ export default async function BillingPage() {
 
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
-          <Link
+          <Link prefetch={false}
             key={card.href}
             href={card.href}
             className="cal-sheet group flex flex-col rounded-2xl border bg-card p-6 transition hover:border-primary/40 hover:shadow"

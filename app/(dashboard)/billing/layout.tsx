@@ -1,5 +1,5 @@
 import { getUserAccess } from "@/lib/auth";
-import { BillingTabs } from "@/components/billing-tabs";
+import { SectionTabs } from "@/components/section-tabs";
 
 /**
  * Shared chrome for the billing section: the sub-navigation tabs. The "Clear"
@@ -15,9 +15,22 @@ export default async function BillingLayout({
 
   return (
     <>
-      <BillingTabs
-        canClear={Boolean(access?.canManageBilling)}
-        canViewDeptInvoices={Boolean(access?.canViewDeptInvoices)}
+      <SectionTabs
+        label="Billing"
+        tabs={[
+          { href: "/billing", label: "Overview" },
+          { href: "/billing/generate", label: "Generate" },
+          { href: "/billing/post", label: "Post" },
+          // Team leads (and managers) get the read-only department invoice view.
+          ...(access?.canViewDeptInvoices ? [{ href: "/billing/department", label: "Department" }] : []),
+          ...(access?.canManageBilling
+            ? [
+                { href: "/billing/clearing", label: "Clear" },
+                { href: "/billing/analytics", label: "Analytics" },
+                { href: "/billing/petty-cash", label: "Petty Cash" },
+              ]
+            : []),
+        ]}
       />
       {children}
     </>

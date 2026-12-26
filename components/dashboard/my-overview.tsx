@@ -20,48 +20,65 @@ import { daysUntil, formatClockTZ, formatDayShort, minutesInTZ } from "@/lib/tim
 
 type Me = { id: string; name: string; noteColor: string | null };
 
+/** How long the page waits for every panel before showing the ones it has. */
+const PANEL_WAIT_MS = 800;
+
 /**
  * Everyone's dashboard except the owner's: the approved layout, filled only with
  * the signed-in person's own work. Every read is theirs (RLS and an explicit
- * filter) and each panel streams on its own, so the report form waits for
- * nothing but the report itself.
+ * filter). The panels normally appear together; if one read is slow, the others
+ * stop waiting for it, so the report form never hangs on another panel.
  */
-export function MyOverview({ access, today }: { access: UserAccess; today: string }) {
+export async function MyOverview({ access, today }: { access: UserAccess; today: string }) {
   const { profile } = access;
   const me: Me = { id: profile.id, name: profile.full_name || profile.email, noteColor: profile.note_color };
   const tasks = time("dashboard:tasks", async () => loadMyTasks(await createClient(), me.id, today));
+  const panels = {
+    arrival: Arrival({ me: me.id, today }),
+    summary: Summary({ tasks, today }),
+    list: MyTaskList({ tasks, me, today, canAssignOthers: access.canManageUsers || access.isTeamLead, teamOnly: !access.canManageUsers }),
+    agenda: MyAgenda({ tasks, today }),
+    reports: access.canViewReports ? TeamReports({ access, today }) : null,
+    unread: Unread({ me: me.id }),
+    activity: MyActivity({ me: me.id }),
+  };
+  const day = YourDay({ me: me.id, today, arrival: panels.arrival });
+  await Promise.race([
+    Promise.allSettled([day, ...Object.values(panels)]),
+    new Promise((resolve) => setTimeout(resolve, PANEL_WAIT_MS)),
+  ]);
 
   return (
     <div className="studio-grid is-mine">
       {/* First in the page, so it also comes first on a phone; on a wide screen
           the grid seats it at the top of the right column. */}
       <Suspense fallback={<Waiting className="studio-day-area h-[330px]" label="Loading your day" />}>
-        <YourDay me={me.id} today={today} />
+        {day}
       </Suspense>
       <div className="studio-left">
         <Suspense fallback={<Waiting className="h-[430px]" label="Loading your tasks" />}>
-          <Summary tasks={tasks} today={today} />
+          {panels.summary}
         </Suspense>
         <div className="studio-bottom">
           <Suspense fallback={<Waiting className="h-72" />}>
-            <MyTaskList tasks={tasks} me={me} today={today} canAssignOthers={access.canManageUsers || access.isTeamLead} teamOnly={!access.canManageUsers} />
+            {panels.list}
           </Suspense>
           <Suspense fallback={<Waiting className="h-72" />}>
-            <MyAgenda tasks={tasks} today={today} />
+            {panels.agenda}
           </Suspense>
         </div>
       </div>
       <aside className="studio-rail">
         {access.canViewReports && (
           <Suspense fallback={<Waiting className="h-40" />}>
-            <TeamReports access={access} today={today} />
+            {panels.reports}
           </Suspense>
         )}
         <Suspense fallback={<Waiting className="h-32" />}>
-          <Unread me={me.id} />
+          {panels.unread}
         </Suspense>
         <Suspense fallback={<Waiting className="h-40" />}>
-          <MyActivity me={me.id} />
+          {panels.activity}
         </Suspense>
       </aside>
     </div>
@@ -74,7 +91,7 @@ const Waiting = ({ className, label }: { className: string; label?: string }) =>
 
 /* ---------------------------------------------------------------- your day */
 
-async function YourDay({ me, today }: { me: string; today: string }) {
+async function YourDay({ me, today, arrival }: { me: string; today: string; arrival: ReturnType<typeof Arrival> }) {
   const lookup = await time("dashboard:report", async () => loadMyEod(await createClient(), me, today));
   const sent = lookup.state === "ok" && !!lookup.report;
   const sunday = isSunday(today);
@@ -94,7 +111,7 @@ async function YourDay({ me, today }: { me: string; today: string }) {
           <span className="studio-state bg-white/12">{status}</span>
         </div>
         <Suspense fallback={<b aria-hidden="true">&nbsp;</b>}>
-          <Arrival me={me} today={today} />
+          {arrival}
         </Suspense>
         <span className="studio-clock">
           {sunday
@@ -208,7 +225,7 @@ async function MyTaskList({ tasks, me, today, canAssignOthers, teamOnly }: { tas
           />
         ))}
       </ul>
-      {more > 0 && list && <Link href="/tasks?show=open" className="studio-more">{more} more on your board</Link>}
+      {more > 0 && list && <Link prefetch={false} href="/tasks?show=open" className="studio-more">{more} more on your board</Link>}
     </section>
   );
 }
@@ -300,7 +317,7 @@ async function Unread({ me }: { me: string }) {
         const other = c?.type === "dm" ? c.conversation_participants[0]?.profiles : null;
         const name = (c?.type === "group" ? c.name : other?.full_name || other?.email) || "Chat";
         return (
-          <Link key={id} href={`/chat?c=${id}`} className="studio-person">
+          <Link prefetch={false} key={id} href={`/chat?c=${id}`} className="studio-person">
             <Avatar name={name} path={other?.avatar_path ?? null} className="size-[34px] rounded-full" fallbackClassName="bg-inv text-on-inv text-xs font-bold" />
             <strong className="min-w-0 flex-1 truncate">{name}</strong>
             <span className="studio-state bg-brand text-white">{n} new</span>

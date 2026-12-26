@@ -220,7 +220,7 @@ export default async function EmployeeReviewPage({
   return (
     <>
       <div className="mb-2">
-        <Link
+        <Link prefetch={false}
           href="/reporting/employees"
           className="text-xs font-medium text-muted-foreground transition hover:text-foreground"
         >
@@ -230,7 +230,7 @@ export default async function EmployeeReviewPage({
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <PageHeader title={name} description={p.post ? `${p.post} · ${p.email}` : p.email} />
-        <Link
+        <Link prefetch={false}
           href={`/reporting/eod?employee=${id}`}
           className="rounded-xl border px-3 py-2 text-sm font-medium transition hover:bg-accent"
         >

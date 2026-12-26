@@ -25,6 +25,7 @@ import {
   soundMuted,
 } from "@/lib/notification-sound";
 import { conversationOf, mergeNotifications } from "@/lib/notification-merge";
+import { markOutdated, openAlert } from "@/lib/navigation-intent";
 import type { Notification } from "@/lib/types";
 
 interface NotificationsContextValue {
@@ -233,6 +234,7 @@ export function NotificationsProvider({
     let cancelled = false;
 
     const handleInsert = (n: Notification) => {
+      markOutdated();
       const conv = conversationOf(n);
       const focused = portalIsFocused();
 
@@ -259,7 +261,7 @@ export function NotificationsProvider({
       // the OS instead.
       if (!focused) {
         showDesktopNotification(n, () => {
-          if (n.link) routerRef.current.push(n.link);
+          if (n.link) openAlert(routerRef.current, n.link);
         });
       }
     };

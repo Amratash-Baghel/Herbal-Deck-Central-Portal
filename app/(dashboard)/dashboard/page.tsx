@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { redirect } from "next/navigation";
 
 import { MyOverview } from "@/components/dashboard/my-overview";
@@ -37,9 +36,7 @@ export default async function DashboardPage() {
         />
       </div>
       {isAdmin ? (
-        <Suspense fallback={<div className="h-64 animate-pulse rounded-3xl bg-card" aria-label="Loading studio overview" />}>
-          <StudioOverview today={today} />
-        </Suspense>
+        <StudioOverview today={today} />
       ) : (
         <MyOverview access={access} today={today} />
       )}
